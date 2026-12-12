@@ -85,9 +85,45 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(limited, (1...100).map { "word\($0)" }.joined(separator: " "))
     }
 
+    func testQuestionAnswerResolvesUniqueValidCitations() throws {
+        let response = try OllamaQuestionAnswer.parse(
+            #"{"answer":"The page describes a meeting.","cited_pages":[{"result_number":2,"page_title":"Reports"},{"result_number":1,"page_title":"Generated title"},{"result_number":2,"page_title":"Duplicate"},{"result_number":0,"page_title":"Invalid"},{"result_number":9,"page_title":"Out of range"}]}"#
+        )
+        let pages = [
+            makeDocument(id: "first", imageName: "first.jpg", album: "Minutes", summaryTitle: "Stored title"),
+            makeDocument(id: "second", imageName: "second.jpg", album: "Reports")
+        ]
+
+        let citations = response.citedPages(from: pages)
+        XCTAssertEqual(citations.map(\.id), ["second", "first"])
+        XCTAssertEqual(citations.map(\.title), ["Reports", "Stored title"])
+        XCTAssertEqual(citations.map(\.albumTitle), ["Reports", "Minutes"])
+    }
+
     @MainActor
     func testTimedOutSummaryRequestsAreNotRetried() {
         XCTAssertFalse(SummaryQueueModel.shouldRetry(URLError(.timedOut)))
         XCTAssertTrue(SummaryQueueModel.shouldRetry(URLError(.networkConnectionLost)))
+    }
+
+    private func makeDocument(
+        id: String,
+        imageName: String,
+        album: String,
+        summaryTitle: String? = nil
+    ) -> OCRSearchDocument {
+        OCRSearchDocument(
+            id: id,
+            sourceAssetIdentifier: id,
+            imageName: imageName,
+            hierarchy: ["Archive", album],
+            hierarchyIdentifiers: ["archive", album.lowercased()],
+            albumPosition: 0,
+            archiveFields: .parse(album),
+            text: "",
+            textBlocks: [],
+            importedAt: Date(),
+            summaryTitle: summaryTitle
+        )
     }
 }

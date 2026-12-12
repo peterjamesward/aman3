@@ -21,34 +21,42 @@ struct SearchView: View {
             } else if model.results.isEmpty && !model.isSearching {
                 emptyMessage("No matches", detail: "Try different keywords or a shorter query.")
             } else {
-                HSplitView {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("Pages")
-                                .font(.headline)
-                            Spacer()
-                            if model.isSearching {
-                                ProgressView()
-                                    .controlSize(.small)
+                GeometryReader { geometry in
+                    HSplitView {
+                        VStack(spacing: 0) {
+                            HStack {
+                                Text("Pages")
+                                    .font(.headline)
+                                Spacer()
+                                if model.isSearching {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                Text("\(model.results.count)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            Text("\(model.results.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
 
-                        Divider()
+                            Divider()
 
-                        List(model.results, selection: $model.selectedResultID) { result in
-                            PhotoListRow(page: result.document)
-                                .tag(result.id as String?)
+                            List(model.results, selection: $model.selectedResultID) { result in
+                                PhotoListRow(page: result.document)
+                                    .tag(result.id as String?)
+                            }
+                            .listStyle(.inset)
                         }
-                        .listStyle(.inset)
+                        .frame(
+                            minWidth: 180,
+                            idealWidth: geometry.size.width * 0.25,
+                            maxWidth: .infinity,
+                            maxHeight: .infinity
+                        )
+
+                        askPanel
+                            .frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(minWidth: 180, idealWidth: 390, maxWidth: .infinity, maxHeight: .infinity)
-
-                    askPanel
                 }
             }
         }
@@ -93,72 +101,94 @@ struct SearchView: View {
     }
 
     private var askPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextEditor(text: $question)
-                .frame(minHeight: 100, maxHeight: 200)
-                .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+        VStack(spacing: 0) {
+            HStack {
+                Text("Questions")
+                    .font(.headline)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                TextEditor(text: $question)
+                    .frame(minHeight: 100, maxHeight: 200)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(Color.secondary.opacity(0.35))
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if question.isEmpty {
+                            Text("Ask a question about these pages")
+                                .foregroundStyle(.tertiary)
+                                .padding(.leading, 11)
+                                .padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel("Question")
+                    .disabled(model.isAsking)
+
+                Button {
+                    askQuestion()
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.isAsking {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text("Ask")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(
+                    model.isAsking
+                        || model.results.isEmpty
+                        || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let errorMessage = model.askErrorMessage {
+                            Text(errorMessage)
+                                .foregroundStyle(.red)
+                        } else if model.answer.isEmpty {
+                            Text("Your answer will appear here.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(model.answer)
+                                .foregroundStyle(.primary)
+                            if !model.citedPages.isEmpty {
+                                Divider()
+                                Text("Sources")
+                                    .font(.headline)
+                                ForEach(model.citedPages) { citation in
+                                    Text("\(citation.title) — \(citation.albumTitle)")
+                                        .font(.callout)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(12)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.secondary.opacity(0.35))
-                }
-                .overlay(alignment: .topLeading) {
-                    if question.isEmpty {
-                        Text("Ask a question about these pages")
-                            .foregroundStyle(.tertiary)
-                            .padding(.leading, 11)
-                            .padding(.top, 8)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .accessibilityLabel("Question")
-                .disabled(model.isAsking)
-
-            Button {
-                askQuestion()
-            } label: {
-                HStack(spacing: 8) {
-                    if model.isAsking {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text("Ask")
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.secondary.opacity(0.25))
                 }
             }
-            .buttonStyle(.bordered)
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(
-                model.isAsking
-                    || model.results.isEmpty
-                    || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            )
-
-            ScrollView {
-                Group {
-                    if let errorMessage = model.askErrorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                    } else if model.answer.isEmpty {
-                        Text("Your answer will appear here.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(model.answer)
-                            .foregroundStyle(.primary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding(12)
-            }
+            .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color.secondary.opacity(0.25))
-            }
         }
-        .padding(20)
         .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
     }
 

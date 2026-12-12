@@ -9,6 +9,7 @@ final class LibrarySearchModel: ObservableObject {
     @Published private(set) var activeQuery = ""
     @Published private(set) var activeTermMode: SearchTermMode = .all
     @Published private(set) var answer = ""
+    @Published private(set) var citedPages: [OllamaQuestionAnswer.CitedPage] = []
     @Published private(set) var isAsking = false
     @Published private(set) var askErrorMessage: String?
 
@@ -117,7 +118,8 @@ final class LibrarySearchModel: ObservableObject {
                     outputTokenLimit: outputTokenLimit
                 )
                 guard !Task.isCancelled, generation == askGeneration else { return }
-                answer = response
+                answer = response.answer
+                citedPages = response.citedPages(from: pages)
             } catch is CancellationError {
                 return
             } catch {
@@ -133,6 +135,7 @@ final class LibrarySearchModel: ObservableObject {
         askTask = nil
         isAsking = false
         answer = ""
+        citedPages = []
         askErrorMessage = nil
     }
 }
