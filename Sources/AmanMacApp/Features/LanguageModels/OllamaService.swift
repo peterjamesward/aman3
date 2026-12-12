@@ -685,6 +685,7 @@ actor OllamaService {
     func answerQuestion(
         _ question: String,
         using pages: [OCRSearchDocument],
+        draftingInstructions: String = "",
         model: String,
         baseURL: URL,
         contextTokenLimit: Int,
@@ -722,6 +723,7 @@ actor OllamaService {
             "required": ["answer", "cited_pages"],
             "additionalProperties": false
         ]
+        let styleInstructions = draftingInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         let payload: [String: Any] = [
             "model": model,
             "messages": [
@@ -734,8 +736,17 @@ actor OllamaService {
                     a supplied page title exactly; when no title is supplied, derive a concise title from the OCR \
                     text. Include each cited source in cited_pages with its result_number and page_title, using \
                     supplied result numbers only. Include only sources that support the answer, and do not invent \
-                    citations. Return exactly one JSON object matching the supplied schema, with no text before or \
-                    after it.
+                    citations.
+                    \(styleInstructions.isEmpty ? "" : """
+
+                    Apply these drafting style instructions to the answer field:
+                    \(styleInstructions)
+                    """)
+
+                    The drafting style controls the presentation of the answer field only. Preserve all factual \
+                    accuracy and citation requirements. If the style requests a standalone format such as a \
+                    diagram, place that format inside the answer field. Return exactly one JSON object matching \
+                    the supplied schema, with no text before or after it.
                     """
                 ],
                 [

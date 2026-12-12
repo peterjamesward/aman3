@@ -76,6 +76,7 @@ final class LibrarySearchModel: ObservableObject {
     func ask(
         _ question: String,
         using pages: [OCRSearchDocument],
+        draftingInstructions: String,
         baseURL: String,
         model modelName: String,
         contextTokenLimit: Int,
@@ -112,6 +113,7 @@ final class LibrarySearchModel: ObservableObject {
                 let response = try await OllamaService.shared.answerQuestion(
                     question,
                     using: pages,
+                    draftingInstructions: draftingInstructions,
                     model: modelName,
                     baseURL: connection.baseURL,
                     contextTokenLimit: contextTokenLimit,

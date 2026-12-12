@@ -1,11 +1,14 @@
 import SwiftUI
+import AppKit
 
 struct SearchView: View {
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
     @Binding var searchTermMode: SearchTermMode
     @StateObject private var model = LibrarySearchModel()
+    @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
+    @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -42,14 +45,18 @@ struct SearchView: View {
                             Divider()
 
                             List(model.results, selection: $model.selectedResultID) { result in
-                                PhotoListRow(page: result.document)
+                                PhotoListRow(
+                                    page: result.document,
+                                    isCited: model.citedPages.contains(where: { $0.id == result.id }),
+                                    previewSearchQuery: searchQuery
+                                )
                                     .tag(result.id as String?)
                             }
                             .listStyle(.inset)
                         }
                         .frame(
                             minWidth: 180,
-                            idealWidth: geometry.size.width * 0.25,
+                            idealWidth: geometry.size.width / 3,
                             maxWidth: .infinity,
                             maxHeight: .infinity
                         )
@@ -114,6 +121,7 @@ struct SearchView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 TextEditor(text: $question)
+                    .font(.system(size: NSFont.systemFontSize + 2))
                     .frame(minHeight: 100, maxHeight: 200)
                     .scrollContentBackground(.hidden)
                     .padding(6)
@@ -125,6 +133,7 @@ struct SearchView: View {
                     .overlay(alignment: .topLeading) {
                         if question.isEmpty {
                             Text("Ask a question about these pages")
+                                .font(.system(size: NSFont.systemFontSize + 2))
                                 .foregroundStyle(.tertiary)
                                 .padding(.leading, 11)
                                 .padding(.top, 8)
@@ -134,24 +143,39 @@ struct SearchView: View {
                     .accessibilityLabel("Question")
                     .disabled(model.isAsking)
 
-                Button {
-                    askQuestion()
-                } label: {
-                    HStack(spacing: 8) {
-                        if model.isAsking {
-                            ProgressView()
-                                .controlSize(.small)
+                HStack(spacing: 12) {
+                    Picker("Drafting style", selection: draftingStyleSelection) {
+                        ForEach(draftingStyleStore.styles) { style in
+                            Text(style.name.isEmpty ? "Untitled style" : style.name)
+                                .tag(style.id.uuidString)
                         }
-                        Text("Ask")
                     }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: 220, alignment: .leading)
+                    .accessibilityLabel("Drafting style")
+                    .help("Choose the drafting style for the answer")
+
+                    Spacer(minLength: 0)
+
+                    Button {
+                        askQuestion()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if model.isAsking {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text("Ask")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(
+                        model.isAsking
+                            || model.results.isEmpty
+                            || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                 }
-                .buttonStyle(.bordered)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(
-                    model.isAsking
-                        || model.results.isEmpty
-                        || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -192,10 +216,33 @@ struct SearchView: View {
         .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var draftingStyleSelection: Binding<String> {
+        Binding(
+            get: {
+                if draftingStyleStore.styles.contains(where: { $0.id.uuidString == selectedDraftingStyleID }) {
+                    return selectedDraftingStyleID
+                }
+                return defaultDraftingStyle?.id.uuidString ?? ""
+            },
+            set: { selectedDraftingStyleID = $0 }
+        )
+    }
+
+    private var defaultDraftingStyle: DraftingStyle? {
+        draftingStyleStore.styles.first(where: { $0.name == "Default" })
+            ?? draftingStyleStore.styles.first
+    }
+
+    private var selectedDraftingStyle: DraftingStyle? {
+        draftingStyleStore.styles.first(where: { $0.id.uuidString == selectedDraftingStyleID })
+            ?? defaultDraftingStyle
+    }
+
     private func askQuestion() {
         model.ask(
             question,
             using: model.results.map(\.document),
+            draftingInstructions: selectedDraftingStyle?.instructions ?? "",
             baseURL: ollamaURL,
             model: selectedModel,
             contextTokenLimit: contextTokenLimit,

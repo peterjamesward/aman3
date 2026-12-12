@@ -312,34 +312,86 @@ struct BrowseView: View {
 
 struct PhotoListRow: View {
     let page: OCRSearchDocument
+    var isCited = false
+    var previewSearchQuery = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
+    @State private var isCitationBadgeHovered = false
+    @State private var isPreviewHovered = false
+    @State private var isPreviewPresented = false
+    @State private var previewDismissTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            if hasCurrentSummary {
-                Text(page.summaryText ?? "")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            } else {
-                if !page.text.isEmpty {
-                    Text(page.text)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if hasCurrentSummary {
+                    Text(page.summaryText ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 } else {
-                    Text("No text recognized")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    if !page.text.isEmpty {
+                        Text(page.text)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    } else {
+                        Text("No text recognized")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isCited {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Color.green.opacity(0.75), in: Circle())
+                    .accessibilityLabel("Cited in answer")
+                    .help("Preview cited page")
+                    .onHover { hovering in
+                        isCitationBadgeHovered = hovering
+                        if hovering {
+                            previewDismissTask?.cancel()
+                            isPreviewPresented = true
+                        } else {
+                            schedulePreviewDismissal()
+                        }
+                    }
+                    .popover(isPresented: $isPreviewPresented, arrowEdge: .trailing) {
+                        PageDetailView(page: page, searchQuery: previewSearchQuery)
+                            .frame(width: 520, height: 420)
+                            .onHover { hovering in
+                                isPreviewHovered = hovering
+                                if hovering {
+                                    previewDismissTask?.cancel()
+                                } else {
+                                    schedulePreviewDismissal()
+                                }
+                            }
+                    }
             }
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+        .onDisappear {
+            previewDismissTask?.cancel()
+        }
+    }
+
+    private func schedulePreviewDismissal() {
+        previewDismissTask?.cancel()
+        previewDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, !isCitationBadgeHovered, !isPreviewHovered else { return }
+            isPreviewPresented = false
+        }
     }
 
     private var hasCurrentSummary: Bool {
