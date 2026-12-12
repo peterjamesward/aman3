@@ -104,7 +104,8 @@ struct PhotoDocumentDetailView: View {
     @State private var pinchStartScale: CGFloat = 1
     @State private var panOffset: CGSize = .zero
     @State private var dragStartOffset: CGSize = .zero
-    @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     private let maximumZoomScale: CGFloat = 8
 

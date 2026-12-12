@@ -193,7 +193,7 @@ final class SummaryQueueModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { throw CancellationError() }
                 lastError = error
-                guard attempt < 2, shouldRetry(error) else { throw error }
+                guard attempt < 2, Self.shouldRetry(error) else { throw error }
                 try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
             }
         }
@@ -220,20 +220,20 @@ final class SummaryQueueModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { throw CancellationError() }
                 lastError = error
-                guard attempt < 2, shouldRetry(error) else { throw error }
+                guard attempt < 2, Self.shouldRetry(error) else { throw error }
                 try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
             }
         }
         throw lastError ?? OllamaServiceError.invalidResponse("The document summary request failed.")
     }
 
-    private func shouldRetry(_ error: Error) -> Bool {
+    static func shouldRetry(_ error: Error) -> Bool {
         if let serviceError = error as? OllamaServiceError {
             return serviceError.isRetryable
         }
         guard let urlError = error as? URLError else { return false }
         return switch urlError.code {
-        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+        case .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
              .notConnectedToInternet, .dnsLookupFailed, .resourceUnavailable:
             true
         default:

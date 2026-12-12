@@ -325,7 +325,8 @@ private struct DocumentListRow: View {
 
 struct PhotoListRow: View {
     let document: OCRSearchDocument
-    @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {

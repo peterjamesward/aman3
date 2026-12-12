@@ -12,7 +12,8 @@ struct AppShellView: View {
     @AppStorage("compactLayout") private var isCompactLayout = false
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel") private var ollamaSummarizationModel = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
     @AppStorage("ollamaStartupProblem") private var ollamaStartupProblem = ""
@@ -184,7 +185,7 @@ struct AppShellView: View {
                 throw OllamaServiceError.noSummarizationModels
             }
             if !connection.models.contains(where: { $0.name == ollamaSummarizationModel }) {
-                ollamaSummarizationModel = connection.models.first(where: { !$0.isCloud })?.name ?? ""
+                ollamaSummarizationModel = OllamaModel.preferredSummarizationModel(in: connection.models)
             }
             ollamaStartupProblem = ""
             if ollamaSummarizationModel.isEmpty {

@@ -22,7 +22,8 @@ struct OverviewView: View {
     let compactLayout: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel") private var ollamaSummarizationModel = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
     @StateObject private var indexModel = OverviewIndexModel()

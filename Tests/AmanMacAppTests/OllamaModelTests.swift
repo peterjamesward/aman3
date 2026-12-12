@@ -22,6 +22,23 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertTrue(cloudModel.isCloud)
     }
 
+    func testPreferredSummaryModelFallsBackToLocalModelWhenUnavailable() {
+        let preferredModel = OllamaModel(
+            name: OllamaModel.preferredSummarizationModelName,
+            capabilities: ["completion"],
+            remoteHost: "https://ollama.com"
+        )
+        let localModel = OllamaModel(name: "qwen2.5", capabilities: ["completion"], remoteHost: nil)
+
+        XCTAssertEqual(
+            OllamaModel.preferredSummarizationModel(in: [localModel, preferredModel]),
+            OllamaModel.preferredSummarizationModelName
+        )
+        XCTAssertEqual(OllamaModel.preferredSummarizationModel(in: [localModel]), localModel.name)
+        XCTAssertEqual(OllamaModel.preferredSummarizationModel(in: [preferredModel]), preferredModel.name)
+        XCTAssertEqual(OllamaModel.preferredSummarizationModel(in: []), "")
+    }
+
     func testSummaryPageNumbersAcceptNumericAndTextValues() throws {
         let numeric = try JSONDecoder().decode(
             OllamaPageSummary.self,
@@ -84,5 +101,11 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertFalse(OllamaServiceError.invalidResponse("Malformed content").isRetryable)
         XCTAssertFalse(OllamaServiceError.httpFailure(statusCode: 400, message: "Bad request").isRetryable)
         XCTAssertTrue(OllamaServiceError.httpFailure(statusCode: 503, message: "Unavailable").isRetryable)
+    }
+
+    @MainActor
+    func testTimedOutSummaryRequestsAreNotRetried() {
+        XCTAssertFalse(SummaryQueueModel.shouldRetry(URLError(.timedOut)))
+        XCTAssertTrue(SummaryQueueModel.shouldRetry(URLError(.networkConnectionLost)))
     }
 }

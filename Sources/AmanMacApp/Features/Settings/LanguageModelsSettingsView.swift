@@ -2,7 +2,8 @@ import SwiftUI
 
 struct LanguageModelsSettingsView: View {
     @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel") private var selectedModel = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaStartupProblem") private var startupProblem = ""
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
@@ -96,7 +97,7 @@ struct LanguageModelsSettingsView: View {
                 throw OllamaServiceError.noSummarizationModels
             }
             if !models.contains(where: { $0.name == selectedModel }) {
-                selectedModel = models.first(where: { !$0.isCloud })?.name ?? ""
+                selectedModel = OllamaModel.preferredSummarizationModel(in: models)
             }
             NotificationCenter.default.post(name: .photoSummaryConfigurationDidChange, object: nil)
         } catch {
