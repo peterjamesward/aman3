@@ -4,11 +4,21 @@ import SwiftUI
 final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var hierarchy: [BrowseNode] = []
     @Published private(set) var photos: [OCRSearchDocument] = []
+    @Published private(set) var matchingPages: [OCRSearchDocument]?
+    @Published private(set) var activeSearchQuery = ""
     @Published var selectedCollectionID: String?
     @Published var selectedDocumentID: String?
     @Published var selectedPhotoID: String?
     @Published private(set) var isLoading = false
+    @Published private(set) var isSearching = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var searchErrorMessage: String?
+
+    private var searchTask: Task<Void, Never>?
+
+    deinit {
+        searchTask?.cancel()
+    }
 
     func loadHierarchy() async {
         isLoading = true
@@ -51,6 +61,8 @@ final class LibraryBrowserModel: ObservableObject {
         selectedPhotoID = nil
         guard let collectionID else {
             photos = []
+            selectedDocumentID = documents.first?.id
+            selectedPhotoID = selectedDocument?.pages.first?.id
             return
         }
 
@@ -69,6 +81,50 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
+    func searchPages(_ query: String) {
+        searchTask?.cancel()
+        let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !searchText.isEmpty else {
+            matchingPages = nil
+            activeSearchQuery = ""
+            searchErrorMessage = nil
+            isSearching = false
+            if !documents.contains(where: { $0.id == selectedDocumentID }) {
+                selectDocument(documents.first?.id)
+            }
+            return
+        }
+
+        searchTask = Task {
+            isSearching = true
+            searchErrorMessage = nil
+            do {
+                let foundPages = try await Task.detached(priority: .userInitiated) {
+                    try OCRIndexStore().matchingPhotos(searchText)
+                }.value
+                guard !Task.isCancelled else { return }
+                matchingPages = foundPages
+                activeSearchQuery = searchText
+                if let selectedCollectionID,
+                   !foundPages.contains(where: { $0.hierarchyIdentifiers.contains(selectedCollectionID) }) {
+                    self.selectedCollectionID = nil
+                }
+                selectedDocumentID = documents.first?.id
+                selectedPhotoID = selectedDocument?.pages.first?.id
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                matchingPages = []
+                activeSearchQuery = searchText
+                searchErrorMessage = error.localizedDescription
+                selectedDocumentID = nil
+                selectedPhotoID = nil
+            }
+            isSearching = false
+        }
+    }
+
     func selectDocument(_ documentID: String?) {
         selectedDocumentID = documentID
         selectedPhotoID = documents.first(where: { $0.id == documentID })?.pages.first?.id
@@ -79,7 +135,7 @@ final class LibraryBrowserModel: ObservableObject {
     }
 
     var documents: [OCRDocument] {
-        Dictionary(grouping: photos.compactMap { page in
+        Dictionary(grouping: visiblePages.compactMap { page in
             page.documentID == nil ? nil : page
         }) { $0.documentID! }
         .values
@@ -97,6 +153,39 @@ final class LibraryBrowserModel: ObservableObject {
         }
         .compactMap { $0 }
         .sorted { $0.pages[0].albumPosition < $1.pages[0].albumPosition }
+    }
+
+    private var visiblePages: [OCRSearchDocument] {
+        guard let matchingPages else { return photos }
+        guard let selectedCollectionID else { return matchingPages }
+        return matchingPages.filter { $0.hierarchyIdentifiers.contains(selectedCollectionID) }
+    }
+
+    var displayedHierarchy: [BrowseNode] {
+        guard let matchingPages else { return hierarchy }
+        var matchCountByCollection: [String: Int] = [:]
+        for page in matchingPages {
+            for identifier in page.hierarchyIdentifiers {
+                matchCountByCollection[identifier, default: 0] += 1
+            }
+        }
+
+        func filter(_ nodes: [BrowseNode]) -> [BrowseNode] {
+            nodes.compactMap { node in
+                guard let matchCount = matchCountByCollection[node.id] else { return nil }
+                let children = filter(node.children ?? [])
+                return BrowseNode(
+                    id: node.id,
+                    parentID: node.parentID,
+                    name: node.name,
+                    kind: node.kind,
+                    photoCount: matchCount,
+                    hierarchy: node.hierarchy,
+                    children: children.isEmpty ? nil : children
+                )
+            }
+        }
+        return filter(hierarchy)
     }
 
     var selectedDocument: OCRDocument? {
@@ -127,11 +216,11 @@ final class LibraryBrowserModel: ObservableObject {
             }
             return nil
         }
-        return find(hierarchy, path: []) ?? []
+        return find(displayedHierarchy, path: []) ?? []
     }
 
     var hierarchyColumns: [[BrowseNode]] {
-        var columns = [hierarchy]
+        var columns = [displayedHierarchy]
         for node in selectedHierarchyPath {
             guard let children = node.children else { break }
             columns.append(children)

@@ -4,6 +4,8 @@ import SwiftUI
 struct AppShellView: View {
     @State private var selection: AppSection? = .overview
     @State private var isSidebarVisible = true
+    @State private var browseSearchQuery = ""
+    @State private var browseSearchRequestID = 0
     @State private var didCheckOllamaAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
@@ -66,6 +68,34 @@ struct AppShellView: View {
                             .help("Show or hide sample activity")
                     }
 
+                    if selection == .browse {
+                        HStack(spacing: 6) {
+                            TextField("Search pages", text: $browseSearchQuery)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 250)
+                                .accessibilityLabel("Search pages")
+                                .onSubmit(performBrowseSearch)
+                            if !browseSearchQuery.isEmpty {
+                                Button {
+                                    browseSearchQuery = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                }
+                                .buttonStyle(.plain)
+                                .help("Clear search")
+                                .accessibilityLabel("Clear search")
+                            }
+                            Button(action: performBrowseSearch) {
+                                Image(systemName: "magnifyingglass")
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(browseSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .help("Search matching pages")
+                            .accessibilityLabel("Search matching pages")
+                        }
+                        .accessibilityElement(children: .contain)
+                    }
+
                     Button {
                         isCompactLayout.toggle()
                     } label: {
@@ -85,7 +115,10 @@ struct AppShellView: View {
                         OverviewView(compactLayout: isCompactLayout)
                             .environmentObject(summaryQueue)
                     case .browse:
-                        BrowseView()
+                        BrowseView(
+                            searchQuery: $browseSearchQuery,
+                            searchRequestID: $browseSearchRequestID
+                        )
                     case .search:
                         SearchView()
                     }
@@ -179,6 +212,10 @@ struct AppShellView: View {
             outputTokenLimit: ollamaOutputTokenLimit,
             forceRestart: forceRestart
         )
+    }
+
+    private func performBrowseSearch() {
+        browseSearchRequestID += 1
     }
 
     private func openSettingsWindow() {

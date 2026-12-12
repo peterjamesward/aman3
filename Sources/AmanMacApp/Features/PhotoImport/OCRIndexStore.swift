@@ -484,6 +484,23 @@ final class OCRIndexStore {
         return try readDocuments(statement)
     }
 
+    func matchingPhotos(_ query: String) throws -> [OCRSearchDocument] {
+        let tokens = Self.searchTokens(query)
+        guard !tokens.isEmpty else { return [] }
+        let matchQuery = tokens.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }
+            .joined(separator: " AND ")
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos_fts
+            JOIN photos p ON p.id = photos_fts.photo_id
+            WHERE photos_fts MATCH ?
+            ORDER BY p.hierarchy_json, p.album_position
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(matchQuery, to: statement, at: 1)
+        return try readDocuments(statement)
+    }
+
     func search(_ query: String, inCollectionIdentifier identifier: String? = nil, limit: Int = 200) throws -> [OCRSearchResult] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }

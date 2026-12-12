@@ -33,6 +33,10 @@ final class OCRIndexStoreTests: XCTestCase {
         )
         XCTAssertEqual(try store.search("transfer request").count, 1)
         XCTAssertTrue(try XCTUnwrap(store.search("transfer request").first?.snippet).contains("transfer"))
+        XCTAssertEqual(
+            try store.matchingPhotos("transfer request").map(\.id),
+            ["asset-1|album-1"]
+        )
         XCTAssertEqual(try store.search("Series").count, 2)
 
         let updatedFirst = makeDocument(

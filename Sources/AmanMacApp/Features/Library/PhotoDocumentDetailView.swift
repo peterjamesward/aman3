@@ -100,7 +100,13 @@ struct PhotoDocumentDetailView: View {
 
     @StateObject private var imageModel = PhotoAssetImageModel()
     @State private var selectedTab: PreviewTab = .image
+    @State private var zoomScale: CGFloat = 1
+    @State private var pinchStartScale: CGFloat = 1
+    @State private var panOffset: CGSize = .zero
+    @State private var dragStartOffset: CGSize = .zero
     @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
+
+    private let maximumZoomScale: CGFloat = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -137,6 +143,9 @@ struct PhotoDocumentDetailView: View {
         .task(id: document.sourceAssetIdentifier) {
             await imageModel.load(assetIdentifier: document.sourceAssetIdentifier)
         }
+        .onChange(of: document.sourceAssetIdentifier) { _ in
+            resetImageTransform()
+        }
         .onDisappear {
             imageModel.cancel()
         }
@@ -170,7 +179,7 @@ struct PhotoDocumentDetailView: View {
                         Rectangle()
                             .fill(Color.yellow.opacity(0.24))
                             .overlay {
-                                Rectangle().stroke(Color.yellow, lineWidth: 2)
+                                Rectangle().stroke(Color.yellow, lineWidth: 1)
                             }
                             .frame(
                                 width: bounds.width * fittedSize.width,
@@ -183,6 +192,41 @@ struct PhotoDocumentDetailView: View {
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                .scaleEffect(zoomScale)
+                .offset(panOffset)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    MagnificationGesture()
+                        .onChanged { magnification in
+                            zoomScale = min(max(pinchStartScale * magnification, 1), maximumZoomScale)
+                            if zoomScale == 1 {
+                                panOffset = .zero
+                                dragStartOffset = .zero
+                            }
+                        }
+                        .onEnded { _ in
+                            pinchStartScale = zoomScale
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture()
+                        .onChanged { value in
+                            guard zoomScale > 1 else { return }
+                            panOffset = CGSize(
+                                width: dragStartOffset.width + value.translation.width,
+                                height: dragStartOffset.height + value.translation.height
+                            )
+                        }
+                        .onEnded { _ in
+                            dragStartOffset = panOffset
+                        }
+                )
+                .clipped()
+                .overlay(alignment: .topTrailing) {
+                    zoomControls
+                        .padding(12)
+                }
             } else if imageModel.isLoading {
                 VStack(spacing: 10) {
                     ProgressView(value: imageModel.downloadProgress)
@@ -200,6 +244,52 @@ struct PhotoDocumentDetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 4) {
+            zoomButton("minus", label: "Zoom out") {
+                setZoomScale(zoomScale / 1.25)
+            }
+            Text("\(Int((zoomScale * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .frame(minWidth: 42)
+            zoomButton("plus", label: "Zoom in") {
+                setZoomScale(zoomScale * 1.25)
+            }
+            zoomButton("arrow.up.left.and.arrow.down.right", label: "Fit image") {
+                resetImageTransform()
+            }
+        }
+        .padding(5)
+        .background(.regularMaterial, in: Capsule())
+    }
+
+    private func zoomButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func setZoomScale(_ scale: CGFloat) {
+        zoomScale = min(max(scale, 1), maximumZoomScale)
+        pinchStartScale = zoomScale
+        if zoomScale == 1 {
+            panOffset = .zero
+            dragStartOffset = .zero
+        }
+    }
+
+    private func resetImageTransform() {
+        zoomScale = 1
+        pinchStartScale = 1
+        panOffset = .zero
+        dragStartOffset = .zero
     }
 
     private var textPreview: some View {

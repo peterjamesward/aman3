@@ -6,8 +6,14 @@ struct BrowseView: View {
         case columns
     }
 
+    private var hasSearchQuery: Bool {
+        !model.activeSearchQuery.isEmpty
+    }
+
     @StateObject private var model = LibraryBrowserModel()
     @State private var hierarchyLayout = HierarchyLayout.tree
+    @Binding var searchQuery: String
+    @Binding var searchRequestID: Int
 
     var body: some View {
         HSplitView {
@@ -18,13 +24,17 @@ struct BrowseView: View {
                     if model.isLoading && model.hierarchy.isEmpty {
                         ProgressView("Loading index…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if model.hierarchy.isEmpty {
+                    } else if let searchErrorMessage = model.searchErrorMessage {
+                        emptyMessage("Search failed", detail: searchErrorMessage)
+                    } else if model.displayedHierarchy.isEmpty && !hasSearchQuery {
                         emptyMessage("No imported photos", detail: "Import a Photos folder to browse its hierarchy.")
+                    } else if model.displayedHierarchy.isEmpty {
+                        emptyMessage("No matching pages", detail: "Try a different search term.")
                     } else if hierarchyLayout == .columns {
                         hierarchyColumnView
                     } else {
                         List(selection: $model.selectedCollectionID) {
-                            OutlineGroup(model.hierarchy, children: \.children) { node in
+                            OutlineGroup(model.displayedHierarchy, children: \.children) { node in
                                 hierarchyNodeLabel(node)
                                 .tag(node.id as String?)
                             }
@@ -42,12 +52,15 @@ struct BrowseView: View {
             .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
 
             if let photo = model.selectedPhoto {
-                PhotoDocumentDetailView(document: photo, searchQuery: "")
+                PhotoDocumentDetailView(document: photo, searchQuery: model.activeSearchQuery)
                     .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 emptyMessage(
-                    model.errorMessage == nil ? "Select a page" : "Could not load the index",
-                    detail: model.errorMessage ?? "Choose a folder or album, then select a page to view it."
+                    model.errorMessage == nil && model.searchErrorMessage == nil
+                        ? "Select a page"
+                        : "Could not load the index",
+                    detail: model.errorMessage ?? model.searchErrorMessage
+                        ?? "Choose a folder or album, then select a page to view it."
                 )
                 .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -60,14 +73,28 @@ struct BrowseView: View {
         .onChange(of: model.selectedDocumentID) { documentID in
             model.selectDocument(documentID)
         }
+        .onChange(of: searchQuery) { query in
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                model.searchPages("")
+            }
+        }
+        .onChange(of: searchRequestID) { _ in
+            model.searchPages(searchQuery)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
                 await model.refresh()
+                if !model.activeSearchQuery.isEmpty {
+                    model.searchPages(model.activeSearchQuery)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             Task {
                 await model.refresh()
+                if !model.activeSearchQuery.isEmpty {
+                    model.searchPages(model.activeSearchQuery)
+                }
             }
         }
         .task {
@@ -92,7 +119,16 @@ struct BrowseView: View {
                 Divider()
 
                 if model.documents.isEmpty {
-                    emptyMessage("No documents identified", detail: "Documents appear after page summaries are complete.")
+                    if let searchErrorMessage = model.searchErrorMessage {
+                        emptyMessage("Search failed", detail: searchErrorMessage)
+                    } else {
+                        emptyMessage(
+                            !hasSearchQuery ? "No documents identified" : "No matching documents",
+                            detail: !hasSearchQuery
+                                ? "Documents appear after page summaries are complete."
+                                : "Try a different search term."
+                        )
+                    }
                 } else {
                     List(selection: $model.selectedDocumentID) {
                         ForEach(model.documents) { document in
@@ -120,12 +156,20 @@ struct BrowseView: View {
                 Divider()
 
                 if model.selectedDocumentPages.isEmpty {
-                    emptyMessage(
-                        model.documents.isEmpty ? "No documents identified" : "Select a document",
-                        detail: model.documents.isEmpty
-                            ? "Documents appear after page summaries are complete."
-                            : "The selected document has no pages."
-                    )
+                    if let searchErrorMessage = model.searchErrorMessage {
+                        emptyMessage("Search failed", detail: searchErrorMessage)
+                    } else {
+                        emptyMessage(
+                            !hasSearchQuery
+                                ? model.documents.isEmpty ? "No documents identified" : "Select a document"
+                                : "No matching pages",
+                            detail: !hasSearchQuery
+                                ? model.documents.isEmpty
+                                    ? "Documents appear after page summaries are complete."
+                                    : "The selected document has no pages."
+                                : "Try a different search term."
+                        )
+                    }
                 } else {
                     List(selection: $model.selectedPhotoID) {
                         ForEach(model.selectedDocumentPages) { photo in
@@ -158,7 +202,7 @@ struct BrowseView: View {
                     label: "Column view"
                 )
             }
-            if model.isLoading {
+            if model.isLoading || model.isSearching {
                 ProgressView()
                     .controlSize(.small)
             }
