@@ -796,7 +796,7 @@ actor OllamaService {
         }
         do {
             return try OllamaQuestionAnswer.parse(
-                chatResponse.message.content,
+                unfencedJSON(chatResponse.message.content),
                 allowingTruncatedJSON: chatResponse.doneReason == "length"
             )
         } catch {
@@ -807,6 +807,19 @@ actor OllamaService {
                 response: data
             )
         }
+    }
+
+    private func unfencedJSON(_ content: String) -> String {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("```"),
+              trimmed.hasSuffix("```"),
+              let firstNewline = trimmed.firstIndex(of: "\n") else {
+            return content
+        }
+
+        let bodyStart = trimmed.index(after: firstNewline)
+        let bodyEnd = trimmed.index(trimmed.endIndex, offsetBy: -3)
+        return String(trimmed[bodyStart..<bodyEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func diagnosticFailure(
