@@ -100,6 +100,20 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(citations.map(\.albumTitle), ["Reports", "Minutes"])
     }
 
+    func testQuestionAnswerRecoversCompleteFieldsFromLengthTruncatedJson() throws {
+        let partial = #"{"answer":"The dates are in chronological order.","cited_pages":[{"result_number":1,"page_title":"UK Driving Licence Details"},{"result_number":15,"page_title":"Watch Battery"}"#
+
+        XCTAssertThrowsError(try OllamaQuestionAnswer.parse(partial))
+
+        let response = try OllamaQuestionAnswer.parse(
+            partial,
+            allowingTruncatedJSON: true
+        )
+        XCTAssertEqual(response.answer, "The dates are in chronological order.")
+        XCTAssertEqual(response.citations.map(\.resultNumber), [1, 15])
+        XCTAssertEqual(response.citations.map(\.pageTitle), ["UK Driving Licence Details", "Watch Battery"])
+    }
+
     @MainActor
     func testTimedOutSummaryRequestsAreNotRetried() {
         XCTAssertFalse(SummaryQueueModel.shouldRetry(URLError(.timedOut)))

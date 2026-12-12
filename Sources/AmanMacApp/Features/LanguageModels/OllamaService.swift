@@ -57,7 +57,10 @@ struct OllamaQuestionAnswer: Sendable {
         return resolved
     }
 
-    static func parse(_ content: String) throws -> OllamaQuestionAnswer {
+    static func parse(
+        _ content: String,
+        allowingTruncatedJSON: Bool = false
+    ) throws -> OllamaQuestionAnswer {
         struct Response: Decodable {
             let answer: String
             let citations: [Citation]
@@ -72,6 +75,17 @@ struct OllamaQuestionAnswer: Sendable {
         do {
             response = try JSONDecoder().decode(Response.self, from: Data(content.utf8))
         } catch {
+            if allowingTruncatedJSON,
+               let answer = partialStringField("answer", in: content) {
+                let answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !answer.isEmpty else {
+                    throw OllamaServiceError.invalidResponse("Ollama returned an empty answer.")
+                }
+                return OllamaQuestionAnswer(
+                    answer: OllamaAnswerLimit.apply(to: answer),
+                    citations: completeCitations(in: content)
+                )
+            }
             throw OllamaServiceError.invalidResponse(
                 "Expected question-answer JSON with an answer and cited result numbers."
             )
@@ -85,6 +99,118 @@ struct OllamaQuestionAnswer: Sendable {
             answer: OllamaAnswerLimit.apply(to: answer),
             citations: response.citations
         )
+    }
+
+    private static func partialStringField(_ field: String, in content: String) -> String? {
+        let bytes = Array(content.utf8)
+        guard let valueStart = fieldValueStart(field, in: bytes),
+              bytes[valueStart] == 34,
+              let valueEnd = stringEnd(startingAt: valueStart, in: bytes) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(
+            String.self,
+            from: Data(bytes[valueStart...valueEnd])
+        )
+    }
+
+    private static func completeCitations(in content: String) -> [Citation] {
+        let bytes = Array(content.utf8)
+        guard let valueStart = fieldValueStart("cited_pages", in: bytes),
+              bytes[valueStart] == 91 else {
+            return []
+        }
+
+        var citations: [Citation] = []
+        var index = valueStart + 1
+        while index < bytes.count {
+            while index < bytes.count,
+                  bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10 ||
+                    bytes[index] == 13 || bytes[index] == 44 {
+                index += 1
+            }
+            guard index < bytes.count, bytes[index] == 123,
+                  let valueEnd = balancedValueEnd(startingAt: index, in: bytes) else {
+                break
+            }
+            if let citation = try? JSONDecoder().decode(
+                Citation.self,
+                from: Data(bytes[index...valueEnd])
+            ) {
+                citations.append(citation)
+            }
+            index = valueEnd + 1
+        }
+        return citations
+    }
+
+    private static func fieldValueStart(_ field: String, in bytes: [UInt8]) -> Int? {
+        var index = 0
+        while index < bytes.count {
+            guard bytes[index] == 34,
+                  let keyEnd = stringEnd(startingAt: index, in: bytes) else {
+                index += 1
+                continue
+            }
+            let key = try? JSONDecoder().decode(
+                String.self,
+                from: Data(bytes[index...keyEnd])
+            )
+            var valueStart = keyEnd + 1
+            while valueStart < bytes.count,
+                  bytes[valueStart] == 32 || bytes[valueStart] == 9 ||
+                    bytes[valueStart] == 10 || bytes[valueStart] == 13 {
+                valueStart += 1
+            }
+            if key == field, valueStart < bytes.count, bytes[valueStart] == 58 {
+                valueStart += 1
+                while valueStart < bytes.count,
+                      bytes[valueStart] == 32 || bytes[valueStart] == 9 ||
+                        bytes[valueStart] == 10 || bytes[valueStart] == 13 {
+                    valueStart += 1
+                }
+                return valueStart
+            }
+            index = keyEnd + 1
+        }
+        return nil
+    }
+
+    private static func stringEnd(startingAt start: Int, in bytes: [UInt8]) -> Int? {
+        var index = start + 1
+        while index < bytes.count {
+            if bytes[index] == 92 {
+                index += 2
+            } else if bytes[index] == 34 {
+                return index
+            } else {
+                index += 1
+            }
+        }
+        return nil
+    }
+
+    private static func balancedValueEnd(startingAt start: Int, in bytes: [UInt8]) -> Int? {
+        var expectedClosers: [UInt8] = []
+        var index = start
+        while index < bytes.count {
+            switch bytes[index] {
+            case 34:
+                guard let end = stringEnd(startingAt: index, in: bytes) else { return nil }
+                index = end
+            case 123:
+                expectedClosers.append(125)
+            case 91:
+                expectedClosers.append(93)
+            case 125, 93:
+                guard expectedClosers.popLast() == bytes[index] else { return nil }
+                if expectedClosers.isEmpty { return index }
+            default:
+                break
+            }
+            index += 1
+        }
+        return nil
     }
 }
 
@@ -286,6 +412,12 @@ actor OllamaService {
         }
 
         let message: Message
+        let doneReason: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case message
+            case doneReason = "done_reason"
+        }
     }
 
     private var serverProcess: Process?
@@ -640,9 +772,9 @@ actor OllamaService {
             throw logHTTPFailure(statusCode: status, details: details, stage: "search question", model: model)
         }
 
-        let content: String
+        let chatResponse: ChatResponse
         do {
-            content = try JSONDecoder().decode(ChatResponse.self, from: data).message.content
+            chatResponse = try JSONDecoder().decode(ChatResponse.self, from: data)
         } catch {
             throw diagnosticFailure(
                 error.localizedDescription,
@@ -652,7 +784,10 @@ actor OllamaService {
             )
         }
         do {
-            return try OllamaQuestionAnswer.parse(content)
+            return try OllamaQuestionAnswer.parse(
+                chatResponse.message.content,
+                allowingTruncatedJSON: chatResponse.doneReason == "length"
+            )
         } catch {
             throw diagnosticFailure(
                 error.localizedDescription,
