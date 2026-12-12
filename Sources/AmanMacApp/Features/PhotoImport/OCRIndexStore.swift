@@ -6,6 +6,21 @@ struct LibraryIndexSummary: Equatable, Sendable {
     let albumCount: Int
     let imageCount: Int
     let summarizedPageCount: Int
+    let documentCount: Int
+
+    init(
+        folderCount: Int,
+        albumCount: Int,
+        imageCount: Int,
+        summarizedPageCount: Int,
+        documentCount: Int = 0
+    ) {
+        self.folderCount = folderCount
+        self.albumCount = albumCount
+        self.imageCount = imageCount
+        self.summarizedPageCount = summarizedPageCount
+        self.documentCount = documentCount
+    }
 }
 
 final class OCRIndexStore {
@@ -120,6 +135,11 @@ final class OCRIndexStore {
                     summary_text = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_text END,
                     summary_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_model END,
                     summary_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
+                    document_id = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.document_id END,
+                    document_title = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.document_title END,
+                    document_summary = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.document_summary END,
+                    document_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.document_model END,
+                    document_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.document_prompt_version END,
                     ocr_text = excluded.ocr_text,
                     text_blocks_json = excluded.text_blocks_json,
                     updated_at = excluded.updated_at
@@ -241,19 +261,27 @@ final class OCRIndexStore {
                 (SELECT COUNT(*) FROM photos
                  WHERE summary_title IS NOT NULL
                    AND summary_text IS NOT NULL
-                   AND summary_prompt_version = ? \(modelClause))
+                   AND summary_prompt_version = ? \(modelClause)),
+                (SELECT COUNT(DISTINCT document_id) FROM photos
+                 WHERE document_id IS NOT NULL
+                   AND document_title IS NOT NULL
+                   AND document_summary IS NOT NULL
+                   AND document_prompt_version = ? \(modelClause))
             """)
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int64(statement, 1, Int64(Self.summaryPromptVersion))
-        if let model {
-            bind(model, to: statement, at: 2)
-        }
+        var index: Int32 = 2
+        if let model { bind(model, to: statement, at: index); index += 1 }
+        sqlite3_bind_int64(statement, index, Int64(Self.documentPromptVersion))
+        index += 1
+        if let model { bind(model, to: statement, at: index) }
         guard sqlite3_step(statement) == SQLITE_ROW else { throw databaseError() }
         return LibraryIndexSummary(
             folderCount: Int(sqlite3_column_int64(statement, 0)),
             albumCount: Int(sqlite3_column_int64(statement, 1)),
             imageCount: Int(sqlite3_column_int64(statement, 2)),
-            summarizedPageCount: Int(sqlite3_column_int64(statement, 3))
+            summarizedPageCount: Int(sqlite3_column_int64(statement, 3)),
+            documentCount: Int(sqlite3_column_int64(statement, 4))
         )
     }
 
@@ -325,12 +353,122 @@ final class OCRIndexStore {
         } else {
             sqlite3_bind_null(statement, 2)
         }
+
         bind(summary, to: statement, at: 3)
         bind(model, to: statement, at: 4)
         sqlite3_bind_int64(statement, 5, Int64(Self.summaryPromptVersion))
         bind(documentID, to: statement, at: 6)
         try stepDone(statement)
         return sqlite3_changes(database) > 0
+    }
+
+    static let documentPromptVersion = 1
+
+    func prepareDocuments(model: String) throws {
+        let albums = try completeAlbumIdentifiers(model: model)
+        for albumID in albums {
+            let pages = try photos(inCollectionIdentifier: albumID)
+            let groups = DocumentGrouping.group(pages)
+            let existingAssignments = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0.documentID) })
+            let assignmentsMatch = groups.enumerated().allSatisfy { index, group in
+                let documentID = "\(albumID)|\(group[0].id)"
+                return group.allSatisfy {
+                    existingAssignments[$0.id] == documentID
+                        && $0.documentModel == model
+                        && $0.documentPromptVersion == Self.documentPromptVersion
+                }
+            }
+            if assignmentsMatch {
+                continue
+            }
+            let clear = try prepare("""
+                UPDATE photos
+                SET document_id = NULL, document_title = NULL, document_summary = NULL,
+                    document_model = NULL, document_prompt_version = NULL
+                WHERE album_identifier = ?
+                """)
+            bind(albumID, to: clear, at: 1)
+            try stepDone(clear)
+            sqlite3_finalize(clear)
+
+            for group in groups {
+                let documentID = "\(albumID)|\(group[0].id)"
+                let update = try prepare("""
+                    UPDATE photos
+                    SET document_id = ?, document_model = ?, document_prompt_version = ?
+                    WHERE id = ?
+                    """)
+                for page in group {
+                    sqlite3_reset(update)
+                    sqlite3_clear_bindings(update)
+                    bind(documentID, to: update, at: 1)
+                    bind(model, to: update, at: 2)
+                    sqlite3_bind_int64(update, 3, Int64(Self.documentPromptVersion))
+                    bind(page.id, to: update, at: 4)
+                    try stepDone(update)
+                }
+                sqlite3_finalize(update)
+            }
+        }
+    }
+
+    func nextDocumentNeedingSummary(model: String) throws -> OCRDocument? {
+        let statement = try prepare("""
+            SELECT document_id
+            FROM photos
+            WHERE document_id IS NOT NULL
+              AND document_model = ?
+              AND document_prompt_version = ?
+              AND document_title IS NULL
+            GROUP BY document_id
+            ORDER BY MIN(imported_at), MIN(album_position)
+            LIMIT 1
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(model, to: statement, at: 1)
+        sqlite3_bind_int64(statement, 2, Int64(Self.documentPromptVersion))
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return try document(documentID: columnText(statement, 0))
+    }
+
+    func saveDocumentSummary(
+        for documentID: String,
+        title: String,
+        summary: String,
+        model: String
+    ) throws -> Bool {
+        let statement = try prepare("""
+            UPDATE photos
+            SET document_title = ?, document_summary = ?, document_model = ?,
+                document_prompt_version = ?
+            WHERE document_id = ?
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(title, to: statement, at: 1)
+        bind(summary, to: statement, at: 2)
+        bind(model, to: statement, at: 3)
+        sqlite3_bind_int64(statement, 4, Int64(Self.documentPromptVersion))
+        bind(documentID, to: statement, at: 5)
+        try stepDone(statement)
+        return sqlite3_changes(database) > 0
+    }
+
+    func documents(inCollectionIdentifier identifier: String, model: String) throws -> [OCRDocument] {
+        let pages = try photos(inCollectionIdentifier: identifier)
+        return Dictionary(grouping: pages.compactMap { $0.documentID == nil ? nil : $0 }) { $0.documentID! }
+            .values
+            .map { pages in
+                let ordered = pages.sorted { $0.albumPosition < $1.albumPosition }
+                return OCRDocument(
+                    id: ordered[0].documentID!,
+                    pages: ordered,
+                    title: ordered[0].documentModel == model ? ordered[0].documentTitle : nil,
+                    summary: ordered[0].documentModel == model ? ordered[0].documentSummary : nil,
+                    model: ordered[0].documentModel,
+                    promptVersion: ordered[0].documentPromptVersion
+                )
+            }
+            .sorted { $0.pages[0].albumPosition < $1.pages[0].albumPosition }
     }
 
     func photos(inCollectionIdentifier identifier: String) throws -> [OCRSearchDocument] {
@@ -380,7 +518,7 @@ final class OCRIndexStore {
             let document = try readDocument(statement, startingAt: 0)
             results.append(OCRSearchResult(
                 document: document,
-                snippet: columnText(statement, 15)
+                snippet: columnText(statement, 20)
             ))
         }
         return results
@@ -392,6 +530,8 @@ final class OCRIndexStore {
         p.ocr_text, p.text_blocks_json, p.imported_at,
         p.summary_title, p.summary_page_number, p.summary_text,
         p.summary_model, p.summary_prompt_version
+        , p.document_id, p.document_title, p.document_summary,
+        p.document_model, p.document_prompt_version
         """
 
     private static func searchTokens(_ query: String) -> [String] {
@@ -423,6 +563,11 @@ final class OCRIndexStore {
                 summary_text TEXT,
                 summary_model TEXT,
                 summary_prompt_version INTEGER,
+                document_id TEXT,
+                document_title TEXT,
+                document_summary TEXT,
+                document_model TEXT,
+                document_prompt_version INTEGER,
                 UNIQUE(asset_identifier, album_identifier)
             );
             CREATE TABLE IF NOT EXISTS photo_hierarchy (
@@ -448,6 +593,11 @@ final class OCRIndexStore {
         try ensureColumn("summary_text", declaration: "TEXT")
         try ensureColumn("summary_model", declaration: "TEXT")
         try ensureColumn("summary_prompt_version", declaration: "INTEGER")
+        try ensureColumn("document_id", declaration: "TEXT")
+        try ensureColumn("document_title", declaration: "TEXT")
+        try ensureColumn("document_summary", declaration: "TEXT")
+        try ensureColumn("document_model", declaration: "TEXT")
+        try ensureColumn("document_prompt_version", declaration: "INTEGER")
     }
 
     private func migrateLegacyJSONIfNeeded() throws {
@@ -580,7 +730,57 @@ final class OCRIndexStore {
             summaryModel: optionalColumnText(statement, offset + 13),
             summaryPromptVersion: sqlite3_column_type(statement, offset + 14) == SQLITE_NULL
                 ? nil
-                : Int(sqlite3_column_int64(statement, offset + 14))
+                : Int(sqlite3_column_int64(statement, offset + 14)),
+            documentID: optionalColumnText(statement, offset + 15),
+            documentTitle: optionalColumnText(statement, offset + 16),
+            documentSummary: optionalColumnText(statement, offset + 17),
+            documentModel: optionalColumnText(statement, offset + 18),
+            documentPromptVersion: sqlite3_column_type(statement, offset + 19) == SQLITE_NULL
+                ? nil
+                : Int(sqlite3_column_int64(statement, offset + 19))
+        )
+    }
+
+    private func completeAlbumIdentifiers(model: String) throws -> [String] {
+        let statement = try prepare("""
+            SELECT album_identifier
+            FROM photos
+            WHERE length(trim(ocr_text)) > 0
+            GROUP BY album_identifier
+            HAVING COUNT(*) = SUM(
+                CASE WHEN summary_title IS NOT NULL AND summary_text IS NOT NULL
+                          AND summary_model = ? AND summary_prompt_version = ?
+                     THEN 1 ELSE 0 END
+            )
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(model, to: statement, at: 1)
+        sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
+        var result: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            result.append(columnText(statement, 0))
+        }
+        return result
+    }
+
+    private func document(documentID: String) throws -> OCRDocument? {
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos p
+            WHERE p.document_id = ?
+            ORDER BY p.album_position
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(documentID, to: statement, at: 1)
+        let pages = try readDocuments(statement)
+        guard let first = pages.first else { return nil }
+        return OCRDocument(
+            id: documentID,
+            pages: pages,
+            title: first.documentTitle,
+            summary: first.documentSummary,
+            model: first.documentModel,
+            promptVersion: first.documentPromptVersion
         )
     }
 

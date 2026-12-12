@@ -1,35 +1,31 @@
 import SwiftUI
 
 struct BrowseView: View {
+    private enum HierarchyLayout: Equatable {
+        case tree
+        case columns
+    }
+
     @StateObject private var model = LibraryBrowserModel()
+    @State private var hierarchyLayout = HierarchyLayout.tree
 
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    paneHeader("Folders and Albums")
+                    paneHeader("Folders and Albums", showsHierarchyLayoutToggle: true)
                     Divider()
                     if model.isLoading && model.hierarchy.isEmpty {
                         ProgressView("Loading index…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if model.hierarchy.isEmpty {
                         emptyMessage("No imported photos", detail: "Import a Photos folder to browse its hierarchy.")
+                    } else if hierarchyLayout == .columns {
+                        hierarchyColumnView
                     } else {
                         List(selection: $model.selectedCollectionID) {
                             OutlineGroup(model.hierarchy, children: \.children) { node in
-                                Label {
-                                    HStack {
-                                        Text(node.name)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text(node.photoCount.formatted())
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .monospacedDigit()
-                                    }
-                                } icon: {
-                                    Image(systemName: node.kind == .folder ? "folder" : "rectangle.stack")
-                                }
+                                hierarchyNodeLabel(node)
                                 .tag(node.id as String?)
                             }
                         }
@@ -43,7 +39,7 @@ struct BrowseView: View {
                 photoList
                     .frame(maxHeight: .infinity)
             }
-            .frame(minWidth: 250, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
 
             if let photo = model.selectedPhoto {
                 PhotoDocumentDetailView(document: photo, searchQuery: "")
@@ -61,6 +57,9 @@ struct BrowseView: View {
                 await model.loadPhotos(in: collectionID)
             }
         }
+        .onChange(of: model.selectedDocumentID) { documentID in
+            model.selectDocument(documentID)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
                 await model.refresh()
@@ -77,45 +76,172 @@ struct BrowseView: View {
     }
 
     private var photoList: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Pages")
-                    .font(.headline)
-                Spacer()
-                Text("\(model.photos.count)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            Divider()
-
-            if model.photos.isEmpty {
-                emptyMessage("No photos in this location", detail: "Try a folder or album with imported photos.")
-            } else {
-                List(model.photos, selection: $model.selectedPhotoID) { photo in
-                    PhotoListRow(document: photo)
-                        .tag(photo.id as String?)
+        HSplitView {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Documents")
+                        .font(.headline)
+                    Spacer()
+                    Text("\(model.documents.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .listStyle(.inset)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider()
+
+                if model.documents.isEmpty {
+                    emptyMessage("No documents identified", detail: "Documents appear after page summaries are complete.")
+                } else {
+                    List(selection: $model.selectedDocumentID) {
+                        ForEach(model.documents) { document in
+                            DocumentListRow(document: document)
+                                .tag(document.id as String?)
+                        }
+                    }
+                    .listStyle(.inset)
+                }
             }
+            .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Pages")
+                        .font(.headline)
+                    Spacer()
+                    Text("\(model.selectedDocumentPages.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider()
+
+                if model.selectedDocumentPages.isEmpty {
+                    emptyMessage(
+                        model.documents.isEmpty ? "No documents identified" : "Select a document",
+                        detail: model.documents.isEmpty
+                            ? "Documents appear after page summaries are complete."
+                            : "The selected document has no pages."
+                    )
+                } else {
+                    List(selection: $model.selectedPhotoID) {
+                        ForEach(model.selectedDocumentPages) { photo in
+                            PhotoListRow(document: photo)
+                                .tag(photo.id as String?)
+                        }
+                    }
+                    .listStyle(.inset)
+                }
+            }
+            .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func paneHeader(_ title: String) -> some View {
+    private func paneHeader(_ title: String, showsHierarchyLayoutToggle: Bool = false) -> some View {
         HStack {
             Text(title)
                 .font(.headline)
                 .lineLimit(1)
             Spacer()
+            if showsHierarchyLayoutToggle {
+                hierarchyLayoutButton(
+                    .tree,
+                    symbol: "list.bullet.indent",
+                    label: "Tree view"
+                )
+                hierarchyLayoutButton(
+                    .columns,
+                    symbol: "rectangle.split.3x1",
+                    label: "Column view"
+                )
+            }
             if model.isLoading {
                 ProgressView()
                     .controlSize(.small)
             }
         }
+
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    private var hierarchyColumnView: some View {
+        let columns = model.hierarchyColumns
+        return ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { column, nodes in
+                    List {
+                        ForEach(nodes) { node in
+                            Button {
+                                model.selectedCollectionID = node.id
+                            } label: {
+                                hierarchyNodeLabel(node)
+                                    .padding(.vertical, 3)
+                                    .padding(.horizontal, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background {
+                                        if model.isOnSelectedHierarchyPath(node.id) {
+                                            RoundedRectangle(cornerRadius: 5)
+                                                .fill(Color.accentColor.opacity(0.16))
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
+                        }
+                    }
+                    .listStyle(.sidebar)
+                    .frame(width: 230)
+                    .frame(maxHeight: .infinity)
+
+                    if column < columns.count - 1 {
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func hierarchyLayoutButton(
+        _ layout: HierarchyLayout,
+        symbol: String,
+        label: String
+    ) -> some View {
+        Button {
+            hierarchyLayout = layout
+        } label: {
+            Image(systemName: symbol)
+                .foregroundStyle(hierarchyLayout == layout ? Color.accentColor : Color.secondary)
+                .padding(5)
+                .background {
+                    if hierarchyLayout == layout {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(Color.accentColor.opacity(0.12))
+                    }
+                }
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func hierarchyNodeLabel(_ node: BrowseNode) -> some View {
+        Label {
+            HStack {
+                Text(node.name)
+                    .lineLimit(1)
+                Spacer()
+                Text(node.photoCount.formatted())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        } icon: {
+            Image(systemName: node.kind == .folder ? "folder" : "rectangle.stack")
+        }
     }
 
     private func emptyMessage(_ title: String, detail: String) -> some View {
@@ -135,6 +261,24 @@ struct BrowseView: View {
     }
 }
 
+private struct DocumentListRow: View {
+    let document: OCRDocument
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(document.title ?? "Untitled document")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Text(document.summary ?? "Summary pending")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
 struct PhotoListRow: View {
     let document: OCRSearchDocument
     @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
@@ -142,36 +286,16 @@ struct PhotoListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if hasCurrentSummary {
-                HStack {
-                    Text(document.summaryTitle ?? "Untitled page")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Spacer()
-                    if let pageNumber = document.summaryPageNumber {
-                        Text("Page \(pageNumber)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text("Page \(document.summaryPageNumber ?? String(document.albumPosition + 1))")
+                    .font(.subheadline.weight(.semibold))
                 Text(document.summaryText ?? "")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                Text(document.imageName)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
             } else {
-                HStack {
-                    Text("Page \(document.albumPosition + 1)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                    Spacer()
-                    Text(document.imageName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text("Page \(document.albumPosition + 1)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
                 if !document.text.isEmpty {
                     Text(document.text)
                         .font(.caption)

@@ -32,6 +32,7 @@ final class OCRIndexStoreTests: XCTestCase {
             LibraryIndexSummary(folderCount: 1, albumCount: 1, imageCount: 2, summarizedPageCount: 0)
         )
         XCTAssertEqual(try store.search("transfer request").count, 1)
+        XCTAssertTrue(try XCTUnwrap(store.search("transfer request").first?.snippet).contains("transfer"))
         XCTAssertEqual(try store.search("Series").count, 2)
 
         let updatedFirst = makeDocument(
@@ -122,6 +123,43 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(
             try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText,
             "A short summary."
+        )
+    }
+
+    func testCompleteSummariesCreateStableDocumentsAndDocumentCount() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let first = makeDocument(asset: "asset-1", position: 0, text: "Council records transfer request")
+        let second = makeDocument(asset: "asset-2", position: 1, text: "Council records transfer approval")
+        try store.upsert(first)
+        try store.upsert(second)
+        for (document, pageNumber) in [(first, "1"), (second, "2")] {
+            XCTAssertTrue(try store.saveSummary(
+                for: document.id,
+                title: "Council record",
+                pageNumber: pageNumber,
+                summary: "Council records transfer request",
+                model: "local-model"
+            ))
+        }
+
+        try store.prepareDocuments(model: "local-model")
+        let documents = try store.documents(inCollectionIdentifier: "folder-1", model: "local-model")
+        XCTAssertEqual(documents.count, 1)
+        XCTAssertEqual(documents.first?.pages.map(\.id), [first.id, second.id])
+        XCTAssertTrue(try store.saveDocumentSummary(
+            for: documents[0].id,
+            title: "Transfer record",
+            summary: "A council transfer record and its approval.",
+            model: "local-model"
+        ))
+        try store.prepareDocuments(model: "local-model")
+        XCTAssertEqual(try store.summary(model: "local-model").documentCount, 1)
+        XCTAssertEqual(
+            try store.documents(inCollectionIdentifier: "folder-1", model: "local-model").first?.title,
+            "Transfer record"
         )
     }
 

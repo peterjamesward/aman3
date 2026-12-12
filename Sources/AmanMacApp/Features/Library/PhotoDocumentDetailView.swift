@@ -105,17 +105,10 @@ struct PhotoDocumentDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(document.imageName)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
                 Text(document.hierarchy.joined(separator: " › "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                archiveAddress
-                Text("Page \(document.albumPosition + 1)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Divider()
@@ -147,19 +140,6 @@ struct PhotoDocumentDetailView: View {
         .onDisappear {
             imageModel.cancel()
         }
-    }
-
-    private var archiveAddress: some View {
-        let fields = document.archiveFields
-        return HStack(spacing: 12) {
-            if let code = fields.code { Text("Code: \(code)") }
-            if let series = fields.series { Text("Series: \(series)") }
-            if let piece = fields.piece { Text("Piece: \(piece)") }
-            if let item = fields.item { Text("Item: \(item)") }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
     }
 
     private var imagePreview: some View {

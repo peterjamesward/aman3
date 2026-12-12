@@ -133,6 +133,35 @@ final class SummaryQueueModel: ObservableObject {
                 }.value
                 NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
             }
+
+            try await Task.detached(priority: .utility) {
+                try OCRIndexStore().prepareDocuments(model: model)
+            }.value
+
+            while !Task.isCancelled, generation == currentGeneration {
+                guard let document = try await Task.detached(priority: .utility, operation: {
+                    try OCRIndexStore().nextDocumentNeedingSummary(model: model)
+                }).value else {
+                    break
+                }
+                let generated = try await summarizeDocument(
+                    document,
+                    model: model,
+                    baseURL: connection.baseURL,
+                    contextTokenLimit: contextTokenLimit,
+                    outputTokenLimit: outputTokenLimit
+                )
+                guard !Task.isCancelled, generation == currentGeneration else { return }
+                _ = try await Task.detached(priority: .utility) {
+                    try OCRIndexStore().saveDocumentSummary(
+                        for: document.id,
+                        title: generated.title,
+                        summary: generated.summary,
+                        model: model
+                    )
+                }.value
+                NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
+            }
         } catch {
             if generation == currentGeneration, !Task.isCancelled {
                 problem = error.localizedDescription
@@ -164,11 +193,51 @@ final class SummaryQueueModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { throw CancellationError() }
                 lastError = error
-                if attempt < 2 {
-                    try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
-                }
+                guard attempt < 2, shouldRetry(error) else { throw error }
+                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
             }
         }
         throw lastError ?? OllamaServiceError.invalidResponse("The summary request failed.")
+    }
+
+    private func summarizeDocument(
+        _ document: OCRDocument,
+        model: String,
+        baseURL: URL,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) async throws -> OllamaDocumentSummary {
+        var lastError: Error?
+        for attempt in 0..<3 {
+            do {
+                return try await OllamaService.shared.summarizeDocument(
+                    pages: document.pages,
+                    model: model,
+                    baseURL: baseURL,
+                    contextTokenLimit: contextTokenLimit,
+                    outputTokenLimit: outputTokenLimit
+                )
+            } catch {
+                guard !Task.isCancelled else { throw CancellationError() }
+                lastError = error
+                guard attempt < 2, shouldRetry(error) else { throw error }
+                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
+            }
+        }
+        throw lastError ?? OllamaServiceError.invalidResponse("The document summary request failed.")
+    }
+
+    private func shouldRetry(_ error: Error) -> Bool {
+        if let serviceError = error as? OllamaServiceError {
+            return serviceError.isRetryable
+        }
+        guard let urlError = error as? URLError else { return false }
+        return switch urlError.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+             .notConnectedToInternet, .dnsLookupFailed, .resourceUnavailable:
+            true
+        default:
+            false
+        }
     }
 }

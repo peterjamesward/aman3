@@ -40,4 +40,49 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(roman.pageNumber, "iv")
         XCTAssertNil(missing.pageNumber)
     }
+
+    func testDocumentSummaryAcceptsJsonAndLabeledText() throws {
+        let json = try OllamaDocumentSummary.parse(#"{"title":"Manual","summary":"A concise summary."}"#)
+        let labeled = try OllamaDocumentSummary.parse("""
+        Title: R.D.F. Supervisor's Manual
+        Summary: A provisional Air Ministry manual for supervisors.
+        Covers chapters 1–23 and is dated April 1943.
+        """)
+
+        XCTAssertEqual(json.title, "Manual")
+        XCTAssertEqual(json.summary, "A concise summary.")
+        XCTAssertEqual(labeled.title, "R.D.F. Supervisor's Manual")
+        XCTAssertEqual(
+            labeled.summary,
+            "A provisional Air Ministry manual for supervisors. Covers chapters 1–23 and is dated April 1943."
+        )
+    }
+
+    func testPageSummaryAcceptsLabeledTextAndPageNumber() throws {
+        let summary = try OllamaPageSummary.parse("""
+        Title: Scatter and Reflection; Simple Trigonometry
+        Page: null
+        Summary: Discusses scatter, reflection, refraction, interference, and basic trigonometric ratios.
+        """)
+
+        XCTAssertEqual(summary.title, "Scatter and Reflection; Simple Trigonometry")
+        XCTAssertNil(summary.pageNumber)
+        XCTAssertEqual(
+            summary.summary,
+            "Discusses scatter, reflection, refraction, interference, and basic trigonometric ratios."
+        )
+
+        let numbered = try OllamaPageSummary.parse("""
+        Title: Manual
+        Page: iv
+        Summary: A page from a manual.
+        """)
+        XCTAssertEqual(numbered.pageNumber, "iv")
+    }
+
+    func testSuccessfulResponseDecodeErrorsAreNotRetried() {
+        XCTAssertFalse(OllamaServiceError.invalidResponse("Malformed content").isRetryable)
+        XCTAssertFalse(OllamaServiceError.httpFailure(statusCode: 400, message: "Bad request").isRetryable)
+        XCTAssertTrue(OllamaServiceError.httpFailure(statusCode: 503, message: "Unavailable").isRetryable)
+    }
 }

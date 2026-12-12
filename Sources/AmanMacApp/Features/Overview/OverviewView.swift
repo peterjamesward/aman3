@@ -55,6 +55,12 @@ struct OverviewView: View {
                         symbol: "rectangle.stack"
                     )
                     MetricCard(
+                        title: "Documents",
+                        value: indexModel.summary?.documentCount.formatted() ?? "—",
+                        detail: "Identified from summarised pages",
+                        symbol: "doc.text"
+                    )
+                    MetricCard(
                         title: "Images processed",
                         value: indexModel.summary?.imageCount.formatted() ?? "—",
                         detail: "Indexed from Photos",
