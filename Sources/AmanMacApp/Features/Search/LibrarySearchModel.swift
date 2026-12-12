@@ -2,30 +2,16 @@ import SwiftUI
 
 @MainActor
 final class LibrarySearchModel: ObservableObject {
-    enum ResultLayout: String, CaseIterable, Identifiable {
-        case hierarchy
-        case list
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .hierarchy: "Hierarchy"
-            case .list: "List"
-            }
-        }
-    }
-
-    @Published var query = "" {
-        didSet { scheduleSearch() }
-    }
-    @Published var resultLayout: ResultLayout = .hierarchy
     @Published var selectedResultID: String?
     @Published private(set) var results: [OCRSearchResult] = []
     @Published private(set) var isSearching = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var activeQuery = ""
+    @Published private(set) var activeTermMode: SearchTermMode = .all
 
     private var searchTask: Task<Void, Never>?
+    private var requestedQuery = ""
+    private var requestedTermMode: SearchTermMode = .all
 
     deinit {
         searchTask?.cancel()
@@ -36,27 +22,31 @@ final class LibrarySearchModel: ObservableObject {
     }
 
     func refresh() {
-        scheduleSearch()
+        search(requestedQuery, matching: requestedTermMode)
     }
 
-    private func scheduleSearch() {
+    func search(_ query: String, matching termMode: SearchTermMode) {
         searchTask?.cancel()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        requestedQuery = searchText
+        requestedTermMode = termMode
+        activeTermMode = termMode
         guard !searchText.isEmpty else {
             results = []
             selectedResultID = nil
+            activeQuery = ""
             errorMessage = nil
             isSearching = false
             return
         }
 
+        activeQuery = searchText
         searchTask = Task {
             isSearching = true
             errorMessage = nil
             do {
-                try await Task.sleep(nanoseconds: 250_000_000)
                 let foundResults = try await Task.detached(priority: .userInitiated) {
-                    try OCRIndexStore().search(searchText)
+                    try OCRIndexStore().search(searchText, termMode: termMode)
                 }.value
                 guard !Task.isCancelled else { return }
                 results = foundResults
@@ -66,6 +56,7 @@ final class LibrarySearchModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
                 results = []
                 selectedResultID = nil

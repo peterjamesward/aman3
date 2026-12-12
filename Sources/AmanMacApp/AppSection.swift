@@ -11,7 +11,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "Overview"
         case .browse: "Browse"
-        case .search: "Search"
+        case .search: "Seek and Ask"
         }
     }
 

@@ -6,6 +6,7 @@ final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var photos: [OCRSearchDocument] = []
     @Published private(set) var matchingPages: [OCRSearchDocument]?
     @Published private(set) var activeSearchQuery = ""
+    @Published private(set) var activeSearchTermMode: SearchTermMode = .all
     @Published var selectedCollectionID: String?
     @Published var selectedPhotoID: String?
     @Published private(set) var albumSummary: String?
@@ -98,9 +99,10 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
-    func searchPages(_ query: String) {
+    func searchPages(_ query: String, matching termMode: SearchTermMode = .all) {
         searchTask?.cancel()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeSearchTermMode = termMode
         guard !searchText.isEmpty else {
             matchingPages = nil
             activeSearchQuery = ""
@@ -115,7 +117,7 @@ final class LibraryBrowserModel: ObservableObject {
             searchErrorMessage = nil
             do {
                 let foundPages = try await Task.detached(priority: .userInitiated) {
-                    try OCRIndexStore().matchingPhotos(searchText)
+                    try OCRIndexStore().matchingPhotos(searchText, termMode: termMode)
                 }.value
                 guard !Task.isCancelled else { return }
                 matchingPages = foundPages

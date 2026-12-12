@@ -14,6 +14,7 @@ struct BrowseView: View {
     @State private var hierarchyLayout = HierarchyLayout.tree
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
+    @Binding var searchTermMode: SearchTermMode
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -74,17 +75,22 @@ struct BrowseView: View {
         }
         .onChange(of: searchQuery) { query in
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                model.searchPages("")
+                model.searchPages("", matching: searchTermMode)
             }
         }
         .onChange(of: searchRequestID) { _ in
-            model.searchPages(searchQuery)
+            model.searchPages(searchQuery, matching: searchTermMode)
+        }
+        .onChange(of: searchTermMode) { termMode in
+            if !model.activeSearchQuery.isEmpty {
+                model.searchPages(model.activeSearchQuery, matching: termMode)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
                 await model.refresh(model: selectedSummaryModel)
                 if !model.activeSearchQuery.isEmpty {
-                    model.searchPages(model.activeSearchQuery)
+                    model.searchPages(model.activeSearchQuery, matching: model.activeSearchTermMode)
                 }
             }
         }
@@ -92,7 +98,7 @@ struct BrowseView: View {
             Task {
                 await model.refresh(model: selectedSummaryModel)
                 if !model.activeSearchQuery.isEmpty {
-                    model.searchPages(model.activeSearchQuery)
+                    model.searchPages(model.activeSearchQuery, matching: model.activeSearchTermMode)
                 }
             }
         }

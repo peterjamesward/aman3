@@ -37,6 +37,16 @@ final class OCRIndexStoreTests: XCTestCase {
             try store.matchingPhotos("transfer request").map(\.id),
             ["asset-1|album-1"]
         )
+        XCTAssertTrue(try store.matchingPhotos("request later", termMode: .all).isEmpty)
+        XCTAssertEqual(
+            Set(try store.matchingPhotos("request later", termMode: .any).map(\.id)),
+            Set(["asset-1|album-1", "asset-2|album-1"])
+        )
+        XCTAssertTrue(try store.search("request later", termMode: .all).isEmpty)
+        XCTAssertEqual(
+            Set(try store.search("request later", termMode: .any).map(\.document.id)),
+            Set(["asset-1|album-1", "asset-2|album-1"])
+        )
         XCTAssertEqual(try store.search("Series").count, 2)
 
         let updatedFirst = makeDocument(

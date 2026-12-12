@@ -1,6 +1,27 @@
 import Foundation
 import SQLite3
 
+enum SearchTermMode: String, CaseIterable, Identifiable, Sendable {
+    case any
+    case all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: "Any of the terms"
+        case .all: "All of the terms"
+        }
+    }
+
+    var ftsOperator: String {
+        switch self {
+        case .any: " OR "
+        case .all: " AND "
+        }
+    }
+}
+
 struct LibraryIndexSummary: Equatable, Sendable {
     let folderCount: Int
     let albumCount: Int
@@ -526,11 +547,11 @@ final class OCRIndexStore {
         return try readDocuments(statement)
     }
 
-    func matchingPhotos(_ query: String) throws -> [OCRSearchDocument] {
+    func matchingPhotos(_ query: String, termMode: SearchTermMode = .all) throws -> [OCRSearchDocument] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }
         let matchQuery = tokens.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-            .joined(separator: " AND ")
+            .joined(separator: termMode.ftsOperator)
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
             FROM photos_fts
@@ -543,11 +564,16 @@ final class OCRIndexStore {
         return try readDocuments(statement)
     }
 
-    func search(_ query: String, inCollectionIdentifier identifier: String? = nil, limit: Int = 200) throws -> [OCRSearchResult] {
+    func search(
+        _ query: String,
+        inCollectionIdentifier identifier: String? = nil,
+        limit: Int = 200,
+        termMode: SearchTermMode = .all
+    ) throws -> [OCRSearchResult] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }
         let matchQuery = tokens.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-            .joined(separator: " AND ")
+            .joined(separator: termMode.ftsOperator)
         let scopeClause = identifier == nil
             ? ""
             : "AND EXISTS (SELECT 1 FROM photo_hierarchy h WHERE h.photo_id = p.id AND h.collection_identifier = ?)"

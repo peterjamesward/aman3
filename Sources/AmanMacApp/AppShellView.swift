@@ -6,6 +6,9 @@ struct AppShellView: View {
     @State private var isSidebarVisible = true
     @State private var browseSearchQuery = ""
     @State private var browseSearchRequestID = 0
+    @State private var searchQuery = ""
+    @State private var searchRequestID = 0
+    @State private var searchTermMode: SearchTermMode = .all
     @State private var didCheckOllamaAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
@@ -70,31 +73,11 @@ struct AppShellView: View {
                     }
 
                     if selection == .browse {
-                        HStack(spacing: 6) {
-                            TextField("Search pages", text: $browseSearchQuery)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 250)
-                                .accessibilityLabel("Search pages")
-                                .onSubmit(performBrowseSearch)
-                            if !browseSearchQuery.isEmpty {
-                                Button {
-                                    browseSearchQuery = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                }
-                                .buttonStyle(.plain)
-                                .help("Clear search")
-                                .accessibilityLabel("Clear search")
-                            }
-                            Button(action: performBrowseSearch) {
-                                Image(systemName: "magnifyingglass")
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(browseSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .help("Search matching pages")
-                            .accessibilityLabel("Search matching pages")
-                        }
-                        .accessibilityElement(children: .contain)
+                        SearchTermPicker(selection: $searchTermMode)
+                        SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
+                    } else if selection == .search {
+                        SearchTermPicker(selection: $searchTermMode)
+                        SearchBar(query: $searchQuery, onSubmit: performSearch)
                     }
 
                     Button {
@@ -118,10 +101,15 @@ struct AppShellView: View {
                     case .browse:
                         BrowseView(
                             searchQuery: $browseSearchQuery,
-                            searchRequestID: $browseSearchRequestID
+                            searchRequestID: $browseSearchRequestID,
+                            searchTermMode: $searchTermMode
                         )
                     case .search:
-                        SearchView()
+                        SearchView(
+                            searchQuery: $searchQuery,
+                            searchRequestID: $searchRequestID,
+                            searchTermMode: $searchTermMode
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -219,6 +207,10 @@ struct AppShellView: View {
         browseSearchRequestID += 1
     }
 
+    private func performSearch() {
+        searchRequestID += 1
+    }
+
     private func openSettingsWindow() {
         if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
@@ -229,5 +221,62 @@ struct AppShellView: View {
         isAlphabetical
             ? AppSection.allCases.sorted { $0.title < $1.title }
             : AppSection.allCases
+    }
+}
+
+private struct SearchBar: View {
+    @Binding var query: String
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField("Search pages", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 250)
+                .accessibilityLabel("Search pages")
+                .onSubmit(onSubmit)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
+            Button(action: onSubmit) {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.plain)
+            .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help("Search matching pages")
+            .accessibilityLabel("Search matching pages")
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct SearchTermPicker: View {
+    @Binding var selection: SearchTermMode
+
+    var body: some View {
+        ZStack {
+            Text(widestTitle)
+                .hidden()
+                .allowsHitTesting(false)
+            Picker("Search terms", selection: $selection) {
+                ForEach(SearchTermMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("Search terms")
+    }
+
+    private var widestTitle: String {
+        SearchTermMode.allCases.map(\.title).max { $0.count < $1.count } ?? ""
     }
 }
