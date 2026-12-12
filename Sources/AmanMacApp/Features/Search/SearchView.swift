@@ -9,6 +9,8 @@ struct SearchView: View {
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
+    @AppStorage("searchCitationStyle") private var selectedCitationStyleRawValue =
+        OllamaQuestionAnswer.CitationStyle.albumTitle.rawValue
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -155,6 +157,17 @@ struct SearchView: View {
                     .accessibilityLabel("Drafting style")
                     .help("Choose the drafting style for the answer")
 
+                    Picker("Citation style", selection: citationStyleSelection) {
+                        ForEach(OllamaQuestionAnswer.CitationStyle.allCases) { style in
+                            Text(style.title)
+                                .tag(style)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: 220, alignment: .leading)
+                    .accessibilityLabel("Citation style")
+                    .help("Choose how cited sources are formatted")
+
                     Spacer(minLength: 0)
 
                     Button {
@@ -193,7 +206,7 @@ struct SearchView: View {
                                 Text("Sources")
                                     .font(.headline)
                                 ForEach(model.citedPages) { citation in
-                                    Text("\(citation.title) — \(citation.albumTitle)")
+                                    Text(citation.formattedCitation(for: citationStyleSelection.wrappedValue))
                                         .font(.callout)
                                 }
                             }
@@ -225,6 +238,15 @@ struct SearchView: View {
                 return defaultDraftingStyle?.id.uuidString ?? ""
             },
             set: { selectedDraftingStyleID = $0 }
+        )
+    }
+
+    private var citationStyleSelection: Binding<OllamaQuestionAnswer.CitationStyle> {
+        Binding(
+            get: {
+                OllamaQuestionAnswer.CitationStyle(rawValue: selectedCitationStyleRawValue) ?? .albumTitle
+            },
+            set: { selectedCitationStyleRawValue = $0.rawValue }
         )
     }
 

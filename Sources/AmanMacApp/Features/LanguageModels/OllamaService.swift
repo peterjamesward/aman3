@@ -23,6 +23,25 @@ struct OllamaQuestionAnswer: Sendable {
     let answer: String
     let citations: [Citation]
 
+    enum CitationStyle: String, CaseIterable, Identifiable, Sendable {
+        case albumTitle
+        case albumAndPageTitle
+        case documentAlbumAndAuthor
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .albumTitle:
+                "Album title only"
+            case .albumAndPageTitle:
+                "Album title + page title"
+            case .documentAlbumAndAuthor:
+                "Document + album + author"
+            }
+        }
+    }
+
     struct Citation: Decodable, Sendable {
         let resultNumber: Int
         let pageTitle: String
@@ -39,6 +58,21 @@ struct OllamaQuestionAnswer: Sendable {
 
         var id: String { page.id }
         var albumTitle: String { page.hierarchy.last ?? "Unknown album" }
+
+        func formattedCitation(for style: CitationStyle) -> String {
+            let lines: [String]
+            switch style {
+            case .albumTitle:
+                lines = [albumTitle]
+            case .albumAndPageTitle:
+                lines = [albumTitle, title]
+            case .documentAlbumAndAuthor:
+                lines = [title, albumTitle, page.possibleAuthor]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            }
+            return lines.joined(separator: "\n")
+        }
     }
 
     func citedPages(from pages: [OCRSearchDocument]) -> [CitedPage] {

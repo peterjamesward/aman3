@@ -107,6 +107,32 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(citations.map(\.albumTitle), ["Reports", "Minutes"])
     }
 
+    func testCitationStylesFormatSourceDetailsOnSeparateLines() throws {
+        let response = try OllamaQuestionAnswer.parse(
+            #"{"answer":"The page describes a meeting.","cited_pages":[{"result_number":1,"page_title":"Generated title"}]}"#
+        )
+        let page = makeDocument(
+            id: "first",
+            imageName: "first.jpg",
+            album: "Minutes",
+            summaryTitle: "Meeting record"
+        )
+        var pageWithAuthor = page
+        pageWithAuthor.possibleAuthor = "Ada Lovelace"
+        let citation = response.citedPages(from: [pageWithAuthor])[0]
+
+        XCTAssertEqual(citation.formattedCitation(for: .albumTitle), "Minutes")
+        XCTAssertEqual(citation.formattedCitation(for: .albumAndPageTitle), "Minutes\nMeeting record")
+        XCTAssertEqual(
+            citation.formattedCitation(for: .documentAlbumAndAuthor),
+            "Meeting record\nMinutes\nAda Lovelace"
+        )
+        XCTAssertEqual(
+            response.citedPages(from: [page])[0].formattedCitation(for: .documentAlbumAndAuthor),
+            "Meeting record\nMinutes"
+        )
+    }
+
     func testQuestionAnswerRecoversCompleteFieldsFromLengthTruncatedJson() throws {
         let partial = #"{"answer":"The dates are in chronological order.","cited_pages":[{"result_number":1,"page_title":"UK Driving Licence Details"},{"result_number":15,"page_title":"Watch Battery"}"#
 
