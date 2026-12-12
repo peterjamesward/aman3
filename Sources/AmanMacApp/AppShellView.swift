@@ -23,98 +23,105 @@ struct AppShellView: View {
     @AppStorage("settingsSelectedSection") private var settingsSelectedSection = "general"
 
     var body: some View {
-        HSplitView {
-            if isSidebarVisible {
+        VStack(spacing: 0) {
+            HSplitView {
+                if isSidebarVisible {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Views")
+                                .font(.headline)
+                            Spacer()
+                            Button {
+                                isAlphabetical.toggle()
+                            } label: {
+                                Image(systemName: "arrow.up.arrow.down")
+                            }
+                            .buttonStyle(.plain)
+                            .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+
+                        Divider()
+
+                        List(selection: $selection) {
+                            Section("Workspace") {
+                                ForEach(orderedSections) { section in
+                                    Label(section.title, systemImage: section.symbol)
+                                        .tag(section as AppSection?)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            selection = section
+                                        }
+                                }
+                            }
+                        }
+                        .listStyle(.sidebar)
+                    }
+                    .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+                }
                 VStack(spacing: 0) {
-                    HStack {
-                        Text("Views")
-                            .font(.headline)
+                    HStack(spacing: 12) {
+                        Text((selection ?? .overview).title)
+                            .font(.title2.weight(.semibold))
                         Spacer()
+
+                        if selection == .overview {
+                            Toggle("Sample activity", isOn: $showSampleActivity)
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .help("Show or hide sample activity")
+                        }
+
+                        if selection == .browse {
+                            SearchTermPicker(selection: $searchTermMode)
+                            SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
+                        } else if selection == .search {
+                            SearchTermPicker(selection: $searchTermMode)
+                            SearchBar(query: $searchQuery, onSubmit: performSearch)
+                        }
+
                         Button {
-                            isAlphabetical.toggle()
+                            isCompactLayout.toggle()
                         } label: {
-                            Image(systemName: "arrow.up.arrow.down")
+                            Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                         }
                         .buttonStyle(.plain)
-                        .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
+                        .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 14)
 
                     Divider()
 
-                    List(selection: $selection) {
-                        Section("Workspace") {
-                            ForEach(orderedSections) { section in
-                                Label(section.title, systemImage: section.symbol)
-                                    .tag(section as AppSection?)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        selection = section
-                                    }
-                            }
+                    Group {
+                        switch selection ?? .overview {
+                        case .overview:
+                            OverviewView(compactLayout: isCompactLayout)
+                                .environmentObject(summaryQueue)
+                        case .browse:
+                            BrowseView(
+                                searchQuery: $browseSearchQuery,
+                                searchRequestID: $browseSearchRequestID,
+                                searchTermMode: $searchTermMode
+                            )
+                        case .search:
+                            SearchView(
+                                searchQuery: $searchQuery,
+                                searchRequestID: $searchRequestID,
+                                searchTermMode: $searchTermMode
+                            )
                         }
                     }
-                    .listStyle(.sidebar)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             }
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Text((selection ?? .overview).title)
-                        .font(.title2.weight(.semibold))
-                    Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, 6)
 
-                    if selection == .overview {
-                        Toggle("Sample activity", isOn: $showSampleActivity)
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                            .help("Show or hide sample activity")
-                    }
-
-                    if selection == .browse {
-                        SearchTermPicker(selection: $searchTermMode)
-                        SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
-                    } else if selection == .search {
-                        SearchTermPicker(selection: $searchTermMode)
-                        SearchBar(query: $searchQuery, onSubmit: performSearch)
-                    }
-
-                    Button {
-                        isCompactLayout.toggle()
-                    } label: {
-                        Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                    }
-                    .buttonStyle(.plain)
-                    .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 14)
-
-                Divider()
-
-                Group {
-                    switch selection ?? .overview {
-                    case .overview:
-                        OverviewView(compactLayout: isCompactLayout)
-                            .environmentObject(summaryQueue)
-                    case .browse:
-                        BrowseView(
-                            searchQuery: $browseSearchQuery,
-                            searchRequestID: $browseSearchRequestID,
-                            searchTermMode: $searchTermMode
-                        )
-                    case .search:
-                        SearchView(
-                            searchQuery: $searchQuery,
-                            searchRequestID: $searchRequestID,
-                            searchTermMode: $searchTermMode
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            summaryStatusFooter
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
@@ -134,9 +141,6 @@ struct AppShellView: View {
         }
         .task {
             await checkOllamaAtLaunch()
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            summaryStatusFooter
         }
     }
 

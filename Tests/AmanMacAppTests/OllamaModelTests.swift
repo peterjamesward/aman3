@@ -77,6 +77,14 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertTrue(OllamaServiceError.httpFailure(statusCode: 503, message: "Unavailable").isRetryable)
     }
 
+    func testAskAnswerIsLimitedTo100Words() {
+        let response = (1...105).map { "word\($0)" }.joined(separator: " ")
+        let limited = OllamaAnswerLimit.apply(to: response)
+
+        XCTAssertEqual(limited.split(whereSeparator: \.isWhitespace).count, 100)
+        XCTAssertEqual(limited, (1...100).map { "word\($0)" }.joined(separator: " "))
+    }
+
     @MainActor
     func testTimedOutSummaryRequestsAreNotRetried() {
         XCTAssertFalse(SummaryQueueModel.shouldRetry(URLError(.timedOut)))

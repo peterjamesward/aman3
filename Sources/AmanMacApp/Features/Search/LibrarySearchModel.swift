@@ -8,13 +8,19 @@ final class LibrarySearchModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var activeQuery = ""
     @Published private(set) var activeTermMode: SearchTermMode = .all
+    @Published private(set) var answer = ""
+    @Published private(set) var isAsking = false
+    @Published private(set) var askErrorMessage: String?
 
     private var searchTask: Task<Void, Never>?
+    private var askTask: Task<Void, Never>?
+    private var askGeneration = 0
     private var requestedQuery = ""
     private var requestedTermMode: SearchTermMode = .all
 
     deinit {
         searchTask?.cancel()
+        askTask?.cancel()
     }
 
     var selectedResult: OCRSearchResult? {
@@ -27,6 +33,7 @@ final class LibrarySearchModel: ObservableObject {
 
     func search(_ query: String, matching termMode: SearchTermMode) {
         searchTask?.cancel()
+        cancelAsk()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
         requestedQuery = searchText
         requestedTermMode = termMode
@@ -63,5 +70,69 @@ final class LibrarySearchModel: ObservableObject {
             }
             isSearching = false
         }
+    }
+
+    func ask(
+        _ question: String,
+        using pages: [OCRSearchDocument],
+        baseURL: String,
+        model modelName: String,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !pages.isEmpty else { return }
+
+        cancelAsk()
+        askErrorMessage = nil
+        isAsking = true
+        let generation = askGeneration
+
+        askTask = Task {
+            defer {
+                if generation == askGeneration {
+                    isAsking = false
+                    askTask = nil
+                }
+            }
+
+            do {
+                guard !modelName.isEmpty else {
+                    throw OllamaServiceError.invalidResponse(
+                        "Choose a text-generation model in Settings > Language models."
+                    )
+                }
+                let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+                guard connection.models.contains(where: { $0.name == modelName }) else {
+                    throw OllamaServiceError.invalidResponse(
+                        "The selected model “\(modelName)” is not available."
+                    )
+                }
+                let response = try await OllamaService.shared.answerQuestion(
+                    question,
+                    using: pages,
+                    model: modelName,
+                    baseURL: connection.baseURL,
+                    contextTokenLimit: contextTokenLimit,
+                    outputTokenLimit: outputTokenLimit
+                )
+                guard !Task.isCancelled, generation == askGeneration else { return }
+                answer = response
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, generation == askGeneration else { return }
+                askErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancelAsk() {
+        askGeneration += 1
+        askTask?.cancel()
+        askTask = nil
+        isAsking = false
+        answer = ""
+        askErrorMessage = nil
     }
 }

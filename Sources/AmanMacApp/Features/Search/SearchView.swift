@@ -5,6 +5,12 @@ struct SearchView: View {
     @Binding var searchRequestID: Int
     @Binding var searchTermMode: SearchTermMode
     @StateObject private var model = LibrarySearchModel()
+    @State private var question = ""
+    @AppStorage("ollamaURL") private var ollamaURL = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedModel = OllamaModel.preferredSummarizationModelName
+    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
+    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
 
     var body: some View {
         Group {
@@ -42,13 +48,7 @@ struct SearchView: View {
                     }
                     .frame(minWidth: 180, idealWidth: 390, maxWidth: .infinity, maxHeight: .infinity)
 
-                    if let result = model.selectedResult {
-                        PageDetailView(page: result.document, searchQuery: model.activeQuery)
-                            .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        emptyMessage("Select a page", detail: "Choose a page to view its image and recognized text.")
-                            .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    askPanel
                 }
             }
         }
@@ -90,5 +90,86 @@ struct SearchView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var askPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextEditor(text: $question)
+                .frame(minHeight: 100, maxHeight: 200)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color.secondary.opacity(0.35))
+                }
+                .overlay(alignment: .topLeading) {
+                    if question.isEmpty {
+                        Text("Ask a question about these pages")
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 11)
+                            .padding(.top, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Question")
+                .disabled(model.isAsking)
+
+            Button {
+                askQuestion()
+            } label: {
+                HStack(spacing: 8) {
+                    if model.isAsking {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text("Ask")
+                }
+            }
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(
+                model.isAsking
+                    || model.results.isEmpty
+                    || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
+
+            ScrollView {
+                Group {
+                    if let errorMessage = model.askErrorMessage {
+                        Text(errorMessage)
+                            .foregroundStyle(.red)
+                    } else if model.answer.isEmpty {
+                        Text("Your answer will appear here.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(model.answer)
+                            .foregroundStyle(.primary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding(12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.secondary.opacity(0.25))
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func askQuestion() {
+        model.ask(
+            question,
+            using: model.results.map(\.document),
+            baseURL: ollamaURL,
+            model: selectedModel,
+            contextTokenLimit: contextTokenLimit,
+            outputTokenLimit: outputTokenLimit
+        )
     }
 }
