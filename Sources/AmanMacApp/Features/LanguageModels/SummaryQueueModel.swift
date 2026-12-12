@@ -8,7 +8,7 @@ final class SummaryQueueModel: ObservableObject {
 
     private struct WorkSnapshot: Sendable {
         let remaining: Int
-        let document: OCRSearchDocument?
+        let page: OCRSearchDocument?
     }
 
     private var workerTask: Task<Void, Never>?
@@ -106,15 +106,15 @@ final class SummaryQueueModel: ObservableObject {
                     let store = try OCRIndexStore()
                     return WorkSnapshot(
                         remaining: try store.pendingSummaryCount(model: model),
-                        document: try store.nextPageNeedingSummary(model: model)
+                        page: try store.nextPageNeedingSummary(model: model)
                     )
                 }.value
                 guard generation == currentGeneration else { return }
                 remainingRequests = snapshot.remaining
-                guard let document = snapshot.document else { break }
+                guard let page = snapshot.page else { break }
 
                 let generated = try await summarize(
-                    document,
+                    page,
                     model: model,
                     baseURL: connection.baseURL,
                     contextTokenLimit: contextTokenLimit,
@@ -124,9 +124,8 @@ final class SummaryQueueModel: ObservableObject {
 
                 _ = try await Task.detached(priority: .utility) {
                     try OCRIndexStore().saveSummary(
-                        for: document.id,
+                        for: page.id,
                         title: generated.title,
-                        pageNumber: generated.pageNumber,
                         summary: generated.summary,
                         model: model
                     )
@@ -134,18 +133,14 @@ final class SummaryQueueModel: ObservableObject {
                 NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
             }
 
-            try await Task.detached(priority: .utility) {
-                try OCRIndexStore().prepareDocuments(model: model)
-            }.value
-
             while !Task.isCancelled, generation == currentGeneration {
-                guard let document = try await Task.detached(priority: .utility, operation: {
-                    try OCRIndexStore().nextDocumentNeedingSummary(model: model)
+                guard let album = try await Task.detached(priority: .utility, operation: {
+                    try OCRIndexStore().nextAlbumNeedingSummary(model: model)
                 }).value else {
                     break
                 }
-                let generated = try await summarizeDocument(
-                    document,
+                let generated = try await summarizeAlbum(
+                    album,
                     model: model,
                     baseURL: connection.baseURL,
                     contextTokenLimit: contextTokenLimit,
@@ -153,9 +148,8 @@ final class SummaryQueueModel: ObservableObject {
                 )
                 guard !Task.isCancelled, generation == currentGeneration else { return }
                 _ = try await Task.detached(priority: .utility) {
-                    try OCRIndexStore().saveDocumentSummary(
-                        for: document.id,
-                        title: generated.title,
+                    try OCRIndexStore().saveAlbumSummary(
+                        for: album.id,
                         summary: generated.summary,
                         model: model
                     )
@@ -200,18 +194,18 @@ final class SummaryQueueModel: ObservableObject {
         throw lastError ?? OllamaServiceError.invalidResponse("The summary request failed.")
     }
 
-    private func summarizeDocument(
-        _ document: OCRDocument,
+    private func summarizeAlbum(
+        _ album: OCRAlbum,
         model: String,
         baseURL: URL,
         contextTokenLimit: Int,
         outputTokenLimit: Int
-    ) async throws -> OllamaDocumentSummary {
+    ) async throws -> OllamaAlbumSummary {
         var lastError: Error?
         for attempt in 0..<3 {
             do {
-                return try await OllamaService.shared.summarizeDocument(
-                    pages: document.pages,
+                return try await OllamaService.shared.summarizeAlbum(
+                    album: album,
                     model: model,
                     baseURL: baseURL,
                     contextTokenLimit: contextTokenLimit,
@@ -224,7 +218,7 @@ final class SummaryQueueModel: ObservableObject {
                 try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
             }
         }
-        throw lastError ?? OllamaServiceError.invalidResponse("The document summary request failed.")
+        throw lastError ?? OllamaServiceError.invalidResponse("The album summary request failed.")
     }
 
     static func shouldRetry(_ error: Error) -> Bool {

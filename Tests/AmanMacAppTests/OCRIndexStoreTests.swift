@@ -62,6 +62,11 @@ final class OCRIndexStoreTests: XCTestCase {
             position: 0,
             text: "Council records show a transfer request."
         ))
+        XCTAssertTrue(try store.saveAlbumSummary(
+            for: "album-1",
+            summary: "A council records album.",
+            model: "local-model"
+        ))
 
         try store.deleteAllIndexedData()
 
@@ -71,6 +76,7 @@ final class OCRIndexStoreTests: XCTestCase {
         )
         XCTAssertTrue(try store.browseTree().isEmpty)
         XCTAssertTrue(try store.search("transfer").isEmpty)
+        XCTAssertNil(try store.albumSummary(for: "album-1", model: "local-model"))
     }
 
     func testSummaryQueueUsesMissingOrStaleSummariesWithoutPersistedJobs() throws {
@@ -83,17 +89,17 @@ final class OCRIndexStoreTests: XCTestCase {
         try store.upsert(first)
         try store.upsert(second)
 
-        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 3)
         XCTAssertEqual(try store.nextPageNeedingSummary(model: "local-model")?.id, first.id)
         XCTAssertTrue(try store.saveSummary(
             for: first.id,
             title: "First page",
-            pageNumber: "1",
             summary: "A succinct first-page summary.",
             model: "local-model"
         ))
-        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 1)
-        XCTAssertEqual(try store.pendingSummaryCount(model: "other-model"), 2)
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
+        XCTAssertEqual(try store.pendingSummaryCount(model: "other-model"), 3)
+        XCTAssertNil(try store.nextAlbumNeedingSummary(model: "local-model"))
         XCTAssertEqual(
             try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText,
             "A succinct first-page summary."
@@ -104,7 +110,7 @@ final class OCRIndexStoreTests: XCTestCase {
         let updatedFirst = makeDocument(asset: "asset-1", position: 0, text: "Corrected first page text.")
         try store.upsert(updatedFirst)
         XCTAssertNil(try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText)
-        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 3)
         XCTAssertEqual(try store.summary(model: "local-model").summarizedPageCount, 0)
     }
 
@@ -120,7 +126,6 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertTrue(try store.saveSummary(
             for: document.id,
             title: "Test page",
-            pageNumber: nil,
             summary: "A short summary.",
             model: "local-model"
         ))
@@ -130,7 +135,7 @@ final class OCRIndexStoreTests: XCTestCase {
         )
     }
 
-    func testCompleteSummariesCreateStableDocumentsAndDocumentCount() throws {
+    func testCompletePageSummariesEnableAlbumSummaryAndCount() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: databaseURL) }
@@ -139,32 +144,40 @@ final class OCRIndexStoreTests: XCTestCase {
         let second = makeDocument(asset: "asset-2", position: 1, text: "Council records transfer approval")
         try store.upsert(first)
         try store.upsert(second)
-        for (document, pageNumber) in [(first, "1"), (second, "2")] {
-            XCTAssertTrue(try store.saveSummary(
-                for: document.id,
-                title: "Council record",
-                pageNumber: pageNumber,
-                summary: "Council records transfer request",
-                model: "local-model"
-            ))
-        }
-
-        try store.prepareDocuments(model: "local-model")
-        let documents = try store.documents(inCollectionIdentifier: "folder-1", model: "local-model")
-        XCTAssertEqual(documents.count, 1)
-        XCTAssertEqual(documents.first?.pages.map(\.id), [first.id, second.id])
-        XCTAssertTrue(try store.saveDocumentSummary(
-            for: documents[0].id,
-            title: "Transfer record",
-            summary: "A council transfer record and its approval.",
+        XCTAssertTrue(try store.saveSummary(
+            for: first.id,
+            title: "Council record",
+            summary: "Council records transfer request",
             model: "local-model"
         ))
-        try store.prepareDocuments(model: "local-model")
-        XCTAssertEqual(try store.summary(model: "local-model").documentCount, 1)
+        XCTAssertNil(try store.nextAlbumNeedingSummary(model: "local-model"))
+        XCTAssertTrue(try store.saveSummary(
+            for: second.id,
+            title: "Council record",
+            summary: "Council records transfer approval",
+            model: "local-model"
+        ))
+
+        let album = try XCTUnwrap(store.nextAlbumNeedingSummary(model: "local-model"))
+        XCTAssertEqual(album.id, "album-1")
+        XCTAssertEqual(album.name, "AB Series/Box 4/Item 2")
+        XCTAssertEqual(album.pages.map(\.id), [first.id, second.id])
+        XCTAssertTrue(try store.saveAlbumSummary(
+            for: album.id,
+            summary: "An album of council transfer requests and approvals.",
+            model: "local-model"
+        ))
+        XCTAssertNil(try store.nextAlbumNeedingSummary(model: "local-model"))
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 0)
+        XCTAssertEqual(try store.summary(model: "local-model").summarizedAlbumCount, 1)
         XCTAssertEqual(
-            try store.documents(inCollectionIdentifier: "folder-1", model: "local-model").first?.title,
-            "Transfer record"
+            try store.albumSummary(for: album.id, model: "local-model"),
+            "An album of council transfer requests and approvals."
         )
+
+        try store.upsert(makeDocument(asset: "asset-1", position: 0, text: "Revised council record text."))
+        XCTAssertNil(try store.albumSummary(for: album.id, model: "local-model"))
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
     }
 
     private func makeDocument(asset: String, position: Int, text: String) -> OCRSearchDocument {

@@ -62,8 +62,8 @@ struct SearchView: View {
                     .frame(minWidth: 260, idealWidth: 390, maxWidth: 520, maxHeight: .infinity)
 
                     if let result = model.selectedResult {
-                        PhotoDocumentDetailView(
-                            document: result.document,
+                        PageDetailView(
+                            page: result.document,
                             searchQuery: model.query
                         )
                         .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)

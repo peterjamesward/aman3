@@ -7,14 +7,16 @@ final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var matchingPages: [OCRSearchDocument]?
     @Published private(set) var activeSearchQuery = ""
     @Published var selectedCollectionID: String?
-    @Published var selectedDocumentID: String?
     @Published var selectedPhotoID: String?
+    @Published private(set) var albumSummary: String?
+    @Published private(set) var isAlbumSummaryLoading = false
     @Published private(set) var isLoading = false
     @Published private(set) var isSearching = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var searchErrorMessage: String?
 
     private var searchTask: Task<Void, Never>?
+    private var photoLoadGeneration = 0
 
     deinit {
         searchTask?.cancel()
@@ -34,49 +36,64 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
-    func refresh() async {
+    func refresh(model: String) async {
         await loadHierarchy()
-        guard let selectedCollectionID else { return }
-        guard selectedNode != nil else {
-            self.selectedCollectionID = nil
-            photos = []
-            selectedDocumentID = nil
-            selectedPhotoID = nil
+        guard let selectedCollectionID else {
+            await loadPhotos(in: nil, model: model)
             return
         }
-        let previousDocumentID = selectedDocumentID
-        let previousPhotoID = selectedPhotoID
-        await loadPhotos(in: selectedCollectionID)
-        if let previousDocumentID, documents.contains(where: { $0.id == previousDocumentID }) {
-            selectDocument(previousDocumentID)
+        guard selectedNode != nil else {
+            self.selectedCollectionID = nil
+            await loadPhotos(in: nil, model: model)
+            return
         }
-        if let previousPhotoID,
-           selectedDocument?.pages.contains(where: { $0.id == previousPhotoID }) == true {
+        let previousPhotoID = selectedPhotoID
+        await loadPhotos(in: selectedCollectionID, model: model)
+        if let previousPhotoID, visiblePages.contains(where: { $0.id == previousPhotoID }) {
             selectedPhotoID = previousPhotoID
         }
     }
 
-    func loadPhotos(in collectionID: String?) async {
-        selectedDocumentID = nil
+    func loadPhotos(in collectionID: String?, model: String) async {
+        photoLoadGeneration += 1
+        let currentGeneration = photoLoadGeneration
         selectedPhotoID = nil
+        albumSummary = nil
+        errorMessage = nil
         guard let collectionID else {
             photos = []
-            selectedDocumentID = documents.first?.id
-            selectedPhotoID = selectedDocument?.pages.first?.id
+            selectedPhotoID = visiblePages.first?.id
+            isLoading = false
+            isAlbumSummaryLoading = false
             return
         }
 
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        let isAlbum = selectedNode?.kind == .album
+        isAlbumSummaryLoading = isAlbum
+        defer {
+            if photoLoadGeneration == currentGeneration {
+                isLoading = false
+                isAlbumSummaryLoading = false
+            }
+        }
 
         do {
-            photos = try await Task.detached(priority: .userInitiated) {
-                try OCRIndexStore().photos(inCollectionIdentifier: collectionID)
+            let result = try await Task.detached(priority: .userInitiated) {
+                let store = try OCRIndexStore()
+                let photos = try store.photos(inCollectionIdentifier: collectionID)
+                let summary = isAlbum && !model.isEmpty
+                    ? try store.albumSummary(for: collectionID, model: model)
+                    : nil
+                return (photos, summary)
             }.value
-            selectedDocumentID = documents.first?.id
-            selectedPhotoID = selectedDocument?.pages.first?.id
+            guard photoLoadGeneration == currentGeneration else { return }
+            photos = result.0
+            albumSummary = result.1
+            selectedPhotoID = visiblePages.first?.id
         } catch {
+            guard photoLoadGeneration == currentGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -89,9 +106,7 @@ final class LibraryBrowserModel: ObservableObject {
             activeSearchQuery = ""
             searchErrorMessage = nil
             isSearching = false
-            if !documents.contains(where: { $0.id == selectedDocumentID }) {
-                selectDocument(documents.first?.id)
-            }
+            selectedPhotoID = visiblePages.first?.id
             return
         }
 
@@ -108,9 +123,9 @@ final class LibraryBrowserModel: ObservableObject {
                 if let selectedCollectionID,
                    !foundPages.contains(where: { $0.hierarchyIdentifiers.contains(selectedCollectionID) }) {
                     self.selectedCollectionID = nil
+                    albumSummary = nil
                 }
-                selectedDocumentID = documents.first?.id
-                selectedPhotoID = selectedDocument?.pages.first?.id
+                selectedPhotoID = visiblePages.first?.id
             } catch is CancellationError {
                 return
             } catch {
@@ -118,44 +133,22 @@ final class LibraryBrowserModel: ObservableObject {
                 matchingPages = []
                 activeSearchQuery = searchText
                 searchErrorMessage = error.localizedDescription
-                selectedDocumentID = nil
                 selectedPhotoID = nil
             }
             isSearching = false
         }
     }
 
-    func selectDocument(_ documentID: String?) {
-        selectedDocumentID = documentID
-        selectedPhotoID = documents.first(where: { $0.id == documentID })?.pages.first?.id
-    }
-
     var selectedPhoto: OCRSearchDocument? {
-        selectedDocument?.pages.first { $0.id == selectedPhotoID }
+        visiblePages.first { $0.id == selectedPhotoID }
     }
 
-    var documents: [OCRDocument] {
-        Dictionary(grouping: visiblePages.compactMap { page in
-            page.documentID == nil ? nil : page
-        }) { $0.documentID! }
-        .values
-        .map { pages in
-            let ordered = pages.sorted { $0.albumPosition < $1.albumPosition }
-            guard let first = ordered.first, let id = first.documentID else { return nil }
-            return OCRDocument(
-                id: id,
-                pages: ordered,
-                title: first.documentTitle,
-                summary: first.documentSummary,
-                model: first.documentModel,
-                promptVersion: first.documentPromptVersion
-            )
-        }
-        .compactMap { $0 }
-        .sorted { $0.pages[0].albumPosition < $1.pages[0].albumPosition }
+    var selectedAlbumName: String? {
+        guard let node = selectedNode, node.kind == .album else { return nil }
+        return node.name
     }
 
-    private var visiblePages: [OCRSearchDocument] {
+    var visiblePages: [OCRSearchDocument] {
         guard let matchingPages else { return photos }
         guard let selectedCollectionID else { return matchingPages }
         return matchingPages.filter { $0.hierarchyIdentifiers.contains(selectedCollectionID) }
@@ -186,14 +179,6 @@ final class LibraryBrowserModel: ObservableObject {
             }
         }
         return filter(hierarchy)
-    }
-
-    var selectedDocument: OCRDocument? {
-        documents.first { $0.id == selectedDocumentID }
-    }
-
-    var selectedDocumentPages: [OCRSearchDocument] {
-        selectedDocument?.pages ?? []
     }
 
     var selectedNode: BrowseNode? {

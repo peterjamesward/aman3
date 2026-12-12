@@ -30,15 +30,9 @@ struct OCRSearchDocument: Codable, Identifiable, Sendable {
     let textBlocks: [OCRTextBlock]
     let importedAt: Date
     var summaryTitle: String? = nil
-    var summaryPageNumber: String? = nil
     var summaryText: String? = nil
     var summaryModel: String? = nil
     var summaryPromptVersion: Int? = nil
-    var documentID: String? = nil
-    var documentTitle: String? = nil
-    var documentSummary: String? = nil
-    var documentModel: String? = nil
-    var documentPromptVersion: Int? = nil
 }
 
 extension OCRSearchDocument {
@@ -54,15 +48,9 @@ extension OCRSearchDocument {
         case textBlocks
         case importedAt
         case summaryTitle
-        case summaryPageNumber
         case summaryText
         case summaryModel
         case summaryPromptVersion
-        case documentID
-        case documentTitle
-        case documentSummary
-        case documentModel
-        case documentPromptVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -82,15 +70,9 @@ extension OCRSearchDocument {
             textBlocks: try container.decodeIfPresent([OCRTextBlock].self, forKey: .textBlocks) ?? [],
             importedAt: try container.decode(Date.self, forKey: .importedAt),
             summaryTitle: try container.decodeIfPresent(String.self, forKey: .summaryTitle),
-            summaryPageNumber: try container.decodeIfPresent(String.self, forKey: .summaryPageNumber),
             summaryText: try container.decodeIfPresent(String.self, forKey: .summaryText),
             summaryModel: try container.decodeIfPresent(String.self, forKey: .summaryModel),
-            summaryPromptVersion: try container.decodeIfPresent(Int.self, forKey: .summaryPromptVersion),
-            documentID: try container.decodeIfPresent(String.self, forKey: .documentID),
-            documentTitle: try container.decodeIfPresent(String.self, forKey: .documentTitle),
-            documentSummary: try container.decodeIfPresent(String.self, forKey: .documentSummary),
-            documentModel: try container.decodeIfPresent(String.self, forKey: .documentModel),
-            documentPromptVersion: try container.decodeIfPresent(Int.self, forKey: .documentPromptVersion)
+            summaryPromptVersion: try container.decodeIfPresent(Int.self, forKey: .summaryPromptVersion)
         )
     }
 }
@@ -139,13 +121,10 @@ struct OCRSearchResult: Identifiable, Sendable {
     let snippet: String
 }
 
-struct OCRDocument: Identifiable, Sendable {
+struct OCRAlbum: Identifiable, Sendable {
     let id: String
+    let name: String
     let pages: [OCRSearchDocument]
-    let title: String?
-    let summary: String?
-    let model: String?
-    let promptVersion: Int?
 }
 
 struct BrowseNode: Hashable, Identifiable, Sendable {

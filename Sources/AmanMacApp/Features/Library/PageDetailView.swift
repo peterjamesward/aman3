@@ -86,7 +86,7 @@ private final class PhotoAssetImageModel: ObservableObject {
     }
 }
 
-struct PhotoDocumentDetailView: View {
+struct PageDetailView: View {
     private enum PreviewTab: String, CaseIterable, Identifiable {
         case image = "Image"
         case text = "Text"
@@ -95,7 +95,7 @@ struct PhotoDocumentDetailView: View {
         var id: String { rawValue }
     }
 
-    let document: OCRSearchDocument
+    let page: OCRSearchDocument
     let searchQuery: String
 
     @StateObject private var imageModel = PhotoAssetImageModel()
@@ -112,7 +112,7 @@ struct PhotoDocumentDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(document.hierarchy.joined(separator: " › "))
+                Text(page.hierarchy.joined(separator: " › "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -141,10 +141,10 @@ struct PhotoDocumentDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(20)
-        .task(id: document.sourceAssetIdentifier) {
-            await imageModel.load(assetIdentifier: document.sourceAssetIdentifier)
+        .task(id: page.sourceAssetIdentifier) {
+            await imageModel.load(assetIdentifier: page.sourceAssetIdentifier)
         }
-        .onChange(of: document.sourceAssetIdentifier) { _ in
+        .onChange(of: page.sourceAssetIdentifier) { _ in
             resetImageTransform()
         }
         .onDisappear {
@@ -295,7 +295,7 @@ struct PhotoDocumentDetailView: View {
 
     private var textPreview: some View {
         ScrollView {
-            Text(document.text.isEmpty ? "No text was recognized in this photo." : document.text)
+            Text(page.text.isEmpty ? "No text was recognized in this photo." : page.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
@@ -307,20 +307,15 @@ struct PhotoDocumentDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if hasCurrentSummary {
-                    Text(document.summaryTitle ?? "Untitled page")
+                    Text(page.summaryTitle ?? "Untitled page")
                         .font(.title2.weight(.semibold))
-                    if let pageNumber = document.summaryPageNumber {
-                        Text("Page \(pageNumber)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(document.summaryText ?? "")
+                    Text(page.summaryText ?? "")
                         .font(.body)
                         .textSelection(.enabled)
                 } else {
                     Text("Summary pending")
                         .font(.headline)
-                    Text(document.text.isEmpty ? "No OCR text is available for this image." : document.text)
+                    Text(page.text.isEmpty ? "No OCR text is available for this image." : page.text)
                         .font(.body)
                         .textSelection(.enabled)
                 }
@@ -332,10 +327,10 @@ struct PhotoDocumentDetailView: View {
     }
 
     private var hasCurrentSummary: Bool {
-        document.summaryModel == selectedSummaryModel
-            && document.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
-            && document.summaryTitle != nil
-            && document.summaryText != nil
+        page.summaryModel == selectedSummaryModel
+            && page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
+            && page.summaryTitle != nil
+            && page.summaryText != nil
     }
 
     private var matchingTextBlocks: [OCRTextBlock] {
@@ -343,7 +338,7 @@ struct PhotoDocumentDetailView: View {
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map { String($0).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }
         guard !terms.isEmpty else { return [] }
-        return document.textBlocks.filter { block in
+        return page.textBlocks.filter { block in
             let text = block.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             return terms.contains { text.contains($0) }
         }

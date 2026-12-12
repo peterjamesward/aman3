@@ -14,6 +14,8 @@ struct BrowseView: View {
     @State private var hierarchyLayout = HierarchyLayout.tree
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     var body: some View {
         HSplitView {
@@ -52,7 +54,7 @@ struct BrowseView: View {
             .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
 
             if let photo = model.selectedPhoto {
-                PhotoDocumentDetailView(document: photo, searchQuery: model.activeSearchQuery)
+                PageDetailView(page: photo, searchQuery: model.activeSearchQuery)
                     .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 emptyMessage(
@@ -67,11 +69,8 @@ struct BrowseView: View {
         }
         .onChange(of: model.selectedCollectionID) { collectionID in
             Task {
-                await model.loadPhotos(in: collectionID)
+                await model.loadPhotos(in: collectionID, model: selectedSummaryModel)
             }
-        }
-        .onChange(of: model.selectedDocumentID) { documentID in
-            model.selectDocument(documentID)
         }
         .onChange(of: searchQuery) { query in
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -83,7 +82,7 @@ struct BrowseView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
-                await model.refresh()
+                await model.refresh(model: selectedSummaryModel)
                 if !model.activeSearchQuery.isEmpty {
                     model.searchPages(model.activeSearchQuery)
                 }
@@ -91,10 +90,15 @@ struct BrowseView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             Task {
-                await model.refresh()
+                await model.refresh(model: selectedSummaryModel)
                 if !model.activeSearchQuery.isEmpty {
                     model.searchPages(model.activeSearchQuery)
                 }
+            }
+        }
+        .onChange(of: selectedSummaryModel) { _ in
+            Task {
+                await model.refresh(model: selectedSummaryModel)
             }
         }
         .task {
@@ -106,37 +110,34 @@ struct BrowseView: View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Documents")
+                    Text("Album Summary")
                         .font(.headline)
                     Spacer()
-                    Text("\(model.documents.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
 
                 Divider()
 
-                if model.documents.isEmpty {
-                    if let searchErrorMessage = model.searchErrorMessage {
-                        emptyMessage("Search failed", detail: searchErrorMessage)
-                    } else {
-                        emptyMessage(
-                            !hasSearchQuery ? "No documents identified" : "No matching documents",
-                            detail: !hasSearchQuery
-                                ? "Documents appear after page summaries are complete."
-                                : "Try a different search term."
-                        )
+                if model.isAlbumSummaryLoading {
+                    ProgressView("Loading album summary…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let summary = model.albumSummary {
+                    ScrollView {
+                        Text(summary)
+                            .font(.callout)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
                     }
+                } else if let errorMessage = model.errorMessage {
+                    emptyMessage("Could not load album summary", detail: errorMessage)
+                } else if model.selectedAlbumName == nil {
+                    emptyMessage("Select an album", detail: "Album summaries appear here when an album is selected.")
                 } else {
-                    List(selection: $model.selectedDocumentID) {
-                        ForEach(model.documents) { document in
-                            DocumentListRow(document: document)
-                                .tag(document.id as String?)
-                        }
-                    }
-                    .listStyle(.inset)
+                    emptyMessage(
+                        "Summary pending",
+                        detail: "The album summary is generated after its pages have been summarized."
+                    )
                 }
             }
             .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
@@ -146,7 +147,7 @@ struct BrowseView: View {
                     Text("Pages")
                         .font(.headline)
                     Spacer()
-                    Text("\(model.selectedDocumentPages.count)")
+                    Text("\(model.visiblePages.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -155,25 +156,23 @@ struct BrowseView: View {
 
                 Divider()
 
-                if model.selectedDocumentPages.isEmpty {
+                if model.visiblePages.isEmpty {
                     if let searchErrorMessage = model.searchErrorMessage {
                         emptyMessage("Search failed", detail: searchErrorMessage)
+                    } else if let errorMessage = model.errorMessage {
+                        emptyMessage("Could not load pages", detail: errorMessage)
                     } else {
                         emptyMessage(
-                            !hasSearchQuery
-                                ? model.documents.isEmpty ? "No documents identified" : "Select a document"
-                                : "No matching pages",
-                            detail: !hasSearchQuery
-                                ? model.documents.isEmpty
-                                    ? "Documents appear after page summaries are complete."
-                                    : "The selected document has no pages."
-                                : "Try a different search term."
+                            hasSearchQuery ? "No matching pages" : "No pages in this selection",
+                            detail: hasSearchQuery
+                                ? "Try a different search term."
+                                : "Select an album or folder containing pages."
                         )
                     }
                 } else {
                     List(selection: $model.selectedPhotoID) {
-                        ForEach(model.selectedDocumentPages) { photo in
-                            PhotoListRow(document: photo)
+                        ForEach(model.visiblePages) { photo in
+                            PhotoListRow(page: photo)
                                 .tag(photo.id as String?)
                         }
                     }
@@ -305,44 +304,24 @@ struct BrowseView: View {
     }
 }
 
-private struct DocumentListRow: View {
-    let document: OCRDocument
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(document.title ?? "Untitled document")
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Text(document.summary ?? "Summary pending")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-    }
-}
-
 struct PhotoListRow: View {
-    let document: OCRSearchDocument
+    let page: OCRSearchDocument
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
+            Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
             if hasCurrentSummary {
-                Text("Page \(document.summaryPageNumber ?? String(document.albumPosition + 1))")
-                    .font(.subheadline.weight(.semibold))
-                Text(document.summaryText ?? "")
+                Text(page.summaryText ?? "")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             } else {
-                Text("Page \(document.albumPosition + 1)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                if !document.text.isEmpty {
-                    Text(document.text)
+                if !page.text.isEmpty {
+                    Text(page.text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -358,9 +337,9 @@ struct PhotoListRow: View {
     }
 
     private var hasCurrentSummary: Bool {
-        document.summaryModel == selectedSummaryModel
-            && document.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
-            && document.summaryTitle != nil
-            && document.summaryText != nil
+        page.summaryModel == selectedSummaryModel
+            && page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
+            && page.summaryTitle != nil
+            && page.summaryText != nil
     }
 }
