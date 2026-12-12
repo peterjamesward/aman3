@@ -31,6 +31,7 @@ struct OCRSearchDocument: Codable, Identifiable, Sendable {
     let importedAt: Date
     var summaryTitle: String? = nil
     var summaryText: String? = nil
+    var possibleAuthor: String? = nil
     var summaryModel: String? = nil
     var summaryPromptVersion: Int? = nil
 }
@@ -49,6 +50,7 @@ extension OCRSearchDocument {
         case importedAt
         case summaryTitle
         case summaryText
+        case possibleAuthor
         case summaryModel
         case summaryPromptVersion
     }
@@ -71,6 +73,7 @@ extension OCRSearchDocument {
             importedAt: try container.decode(Date.self, forKey: .importedAt),
             summaryTitle: try container.decodeIfPresent(String.self, forKey: .summaryTitle),
             summaryText: try container.decodeIfPresent(String.self, forKey: .summaryText),
+            possibleAuthor: try container.decodeIfPresent(String.self, forKey: .possibleAuthor),
             summaryModel: try container.decodeIfPresent(String.self, forKey: .summaryModel),
             summaryPromptVersion: try container.decodeIfPresent(Int.self, forKey: .summaryPromptVersion)
         )

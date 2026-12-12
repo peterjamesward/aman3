@@ -116,6 +116,10 @@ struct PageDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                if hasCurrentSummary, let possibleAuthor = page.possibleAuthor {
+                    LabeledContent("Possible author", value: possibleAuthor)
+                        .font(.caption)
+                }
             }
 
             Divider()

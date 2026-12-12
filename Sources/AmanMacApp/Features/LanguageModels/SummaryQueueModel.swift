@@ -127,6 +127,7 @@ final class SummaryQueueModel: ObservableObject {
                         for: page.id,
                         title: generated.title,
                         summary: generated.summary,
+                        possibleAuthor: generated.possibleAuthor,
                         model: model
                     )
                 }.value

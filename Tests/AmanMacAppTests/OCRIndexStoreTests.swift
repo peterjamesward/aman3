@@ -105,6 +105,7 @@ final class OCRIndexStoreTests: XCTestCase {
             for: first.id,
             title: "First page",
             summary: "A succinct first-page summary.",
+            possibleAuthor: "Ada Lovelace",
             model: "local-model"
         ))
         XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
@@ -114,12 +115,17 @@ final class OCRIndexStoreTests: XCTestCase {
             try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText,
             "A succinct first-page summary."
         )
+        XCTAssertEqual(
+            try store.photos(inCollectionIdentifier: "folder-1").first?.possibleAuthor,
+            "Ada Lovelace"
+        )
         XCTAssertEqual(try store.summary(model: "local-model").summarizedPageCount, 1)
         XCTAssertEqual(try store.summary(model: "other-model").summarizedPageCount, 0)
 
         let updatedFirst = makeDocument(asset: "asset-1", position: 0, text: "Corrected first page text.")
         try store.upsert(updatedFirst)
         XCTAssertNil(try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText)
+        XCTAssertNil(try store.photos(inCollectionIdentifier: "folder-1").first?.possibleAuthor)
         XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 3)
         XCTAssertEqual(try store.summary(model: "local-model").summarizedPageCount, 0)
     }
@@ -137,11 +143,16 @@ final class OCRIndexStoreTests: XCTestCase {
             for: document.id,
             title: "Test page",
             summary: "A short summary.",
+            possibleAuthor: "Grace Hopper",
             model: "local-model"
         ))
         XCTAssertEqual(
             try store.photos(inCollectionIdentifier: "folder-1").first?.summaryText,
             "A short summary."
+        )
+        XCTAssertEqual(
+            try store.photos(inCollectionIdentifier: "folder-1").first?.possibleAuthor,
+            "Grace Hopper"
         )
     }
 

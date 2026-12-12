@@ -45,7 +45,7 @@ struct LibraryIndexSummary: Equatable, Sendable {
 }
 
 final class OCRIndexStore {
-    static let summaryPromptVersion = 1
+    static let summaryPromptVersion = 2
 
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
@@ -194,6 +194,7 @@ final class OCRIndexStore {
                     archive_fields_json = excluded.archive_fields_json,
                     summary_title = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_title END,
                     summary_text = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_text END,
+                    possible_author = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.possible_author END,
                     summary_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_model END,
                     summary_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
                     ocr_text = excluded.ocr_text,
@@ -430,21 +431,23 @@ final class OCRIndexStore {
         for photoID: String,
         title: String,
         summary: String,
+        possibleAuthor: String? = nil,
         model: String
     ) throws -> Bool {
         var saved = false
         try transaction {
             let statement = try prepare("""
                 UPDATE photos
-                SET summary_title = ?, summary_text = ?, summary_model = ?, summary_prompt_version = ?
+                SET summary_title = ?, summary_text = ?, possible_author = ?, summary_model = ?, summary_prompt_version = ?
                 WHERE id = ? AND length(trim(ocr_text)) > 0
                 """)
             defer { sqlite3_finalize(statement) }
             bind(title, to: statement, at: 1)
             bind(summary, to: statement, at: 2)
-            bind(model, to: statement, at: 3)
-            sqlite3_bind_int64(statement, 4, Int64(Self.summaryPromptVersion))
-            bind(photoID, to: statement, at: 5)
+            bind(possibleAuthor, to: statement, at: 3)
+            bind(model, to: statement, at: 4)
+            sqlite3_bind_int64(statement, 5, Int64(Self.summaryPromptVersion))
+            bind(photoID, to: statement, at: 6)
             try stepDone(statement)
             saved = sqlite3_changes(database) > 0
             guard saved else { return }
@@ -603,7 +606,7 @@ final class OCRIndexStore {
             let document = try readDocument(statement, startingAt: 0)
             results.append(OCRSearchResult(
                 document: document,
-                snippet: columnText(statement, 14)
+                snippet: columnText(statement, 15)
             ))
         }
         return results
@@ -613,7 +616,8 @@ final class OCRIndexStore {
         p.id, p.asset_identifier, p.image_name, p.hierarchy_json,
         p.hierarchy_ids_json, p.album_position, p.archive_fields_json,
         p.ocr_text, p.text_blocks_json, p.imported_at,
-        p.summary_title, p.summary_text, p.summary_model, p.summary_prompt_version
+        p.summary_title, p.summary_text, p.summary_model, p.summary_prompt_version,
+        p.possible_author
         """
 
     private static func searchTokens(_ query: String) -> [String] {
@@ -642,6 +646,7 @@ final class OCRIndexStore {
                 updated_at REAL NOT NULL,
                 summary_title TEXT,
                 summary_text TEXT,
+                possible_author TEXT,
                 summary_model TEXT,
                 summary_prompt_version INTEGER,
                 UNIQUE(asset_identifier, album_identifier)
@@ -675,6 +680,7 @@ final class OCRIndexStore {
             """)
         try ensureColumn("summary_title", declaration: "TEXT")
         try ensureColumn("summary_text", declaration: "TEXT")
+        try ensureColumn("possible_author", declaration: "TEXT")
         try ensureColumn("summary_model", declaration: "TEXT")
         try ensureColumn("summary_prompt_version", declaration: "INTEGER")
     }
@@ -805,6 +811,7 @@ final class OCRIndexStore {
             importedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 9)),
             summaryTitle: optionalColumnText(statement, offset + 10),
             summaryText: optionalColumnText(statement, offset + 11),
+            possibleAuthor: optionalColumnText(statement, offset + 14),
             summaryModel: optionalColumnText(statement, offset + 12),
             summaryPromptVersion: sqlite3_column_type(statement, offset + 13) == SQLITE_NULL
                 ? nil
@@ -864,6 +871,14 @@ final class OCRIndexStore {
 
     private func bind(_ value: String, to statement: OpaquePointer, at index: Int32) {
         sqlite3_bind_text(statement, index, value, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+
+    private func bind(_ value: String?, to statement: OpaquePointer, at index: Int32) {
+        guard let value else {
+            sqlite3_bind_null(statement, index)
+            return
+        }
+        bind(value, to: statement, at: index)
     }
 
     private func columnText(_ statement: OpaquePointer, _ index: Int32) -> String {

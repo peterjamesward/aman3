@@ -55,16 +55,23 @@ final class OllamaModelTests: XCTestCase {
 
     func testPageSummaryAcceptsJsonAndLabeledTextWithoutPageNumbers() throws {
         let json = try OllamaPageSummary.parse(
-            #"{"title":"Manual","summary":"A concise page summary.","page_number":"iv"}"#
+            #"{"title":"Manual","summary":"A concise page summary.","possibleAuthor":"Ada Lovelace","page_number":"iv"}"#
+        )
+        let noAuthor = try OllamaPageSummary.parse(
+            #"{"title":"Untitled","summary":"No author is identified.","possibleAuthor":null}"#
         )
         let summary = try OllamaPageSummary.parse("""
         Title: Scatter and Reflection; Simple Trigonometry
+        Possible author: Unknown
         Summary: Discusses scatter, reflection, refraction, interference, and basic trigonometric ratios.
         """)
 
         XCTAssertEqual(json.title, "Manual")
         XCTAssertEqual(json.summary, "A concise page summary.")
+        XCTAssertEqual(json.possibleAuthor, "Ada Lovelace")
+        XCTAssertNil(noAuthor.possibleAuthor)
         XCTAssertEqual(summary.title, "Scatter and Reflection; Simple Trigonometry")
+        XCTAssertNil(summary.possibleAuthor)
         XCTAssertEqual(
             summary.summary,
             "Discusses scatter, reflection, refraction, interference, and basic trigonometric ratios."
