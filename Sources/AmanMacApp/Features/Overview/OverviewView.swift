@@ -5,10 +5,10 @@ private final class OverviewIndexModel: ObservableObject {
     @Published private(set) var summary: LibraryIndexSummary?
     @Published private(set) var errorMessage: String?
 
-    func refresh() async {
+    func refresh(model: String) async {
         do {
             summary = try await Task.detached(priority: .userInitiated) {
-                try OCRIndexStore().summary()
+                try OCRIndexStore().summary(model: model.isEmpty ? nil : model)
             }.value
             errorMessage = nil
         } catch {
@@ -21,13 +21,14 @@ private final class OverviewIndexModel: ObservableObject {
 struct OverviewView: View {
     let compactLayout: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
+    @AppStorage("ollamaURL") private var ollamaURL = ""
+    @AppStorage("ollamaSummarizationModel") private var ollamaSummarizationModel = ""
+    @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
+    @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
     @StateObject private var indexModel = OverviewIndexModel()
+    @EnvironmentObject private var summaryQueue: SummaryQueueModel
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 16),
-        GridItem(.flexible(), spacing: 16),
-        GridItem(.flexible(), spacing: 16)
-    ]
+    private let columns = [GridItem(.adaptive(minimum: 170), spacing: 16)]
 
     var body: some View {
         ScrollView {
@@ -59,6 +60,38 @@ struct OverviewView: View {
                         detail: "Indexed from Photos",
                         symbol: "photo"
                     )
+                    MetricCard(
+                        title: "Pages summarised",
+                        value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
+                        detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
+                        symbol: "text.alignleft",
+                        actionTitle: summaryQueue.isRunning
+                            ? "Summarising…"
+                            : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start summarising",
+                        actionHelp: ollamaSummarizationModel.isEmpty
+                            ? "Choose a model in Settings > Language models first."
+                            : "Process remaining pages with the selected Ollama model.",
+                        actionDisabled: summaryQueue.isRunning || summaryQueue.remainingRequests == 0
+                    ) {
+                        if ollamaSummarizationModel.isEmpty {
+                            NotificationCenter.default.post(name: .showLanguageModelSettings, object: nil)
+                        } else {
+                            summaryQueue.resume(
+                                baseURL: ollamaURL,
+                                model: ollamaSummarizationModel,
+                                contextTokenLimit: ollamaContextTokenLimit,
+                                outputTokenLimit: ollamaOutputTokenLimit,
+                                forceRestart: true
+                            )
+                        }
+                    }
+                }
+
+                if let summaryProblem = summaryQueue.problem {
+                    Label(summaryProblem, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
 
                 if let errorMessage = indexModel.errorMessage {
@@ -108,12 +141,20 @@ struct OverviewView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .task {
-            await indexModel.refresh()
+            await indexModel.refresh(model: ollamaSummarizationModel)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
-                await indexModel.refresh()
+                await indexModel.refresh(model: ollamaSummarizationModel)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
+            Task {
+                await indexModel.refresh(model: ollamaSummarizationModel)
+            }
+        }
+        .onChange(of: ollamaSummarizationModel) { _ in
+            Task { await indexModel.refresh(model: ollamaSummarizationModel) }
         }
     }
 }

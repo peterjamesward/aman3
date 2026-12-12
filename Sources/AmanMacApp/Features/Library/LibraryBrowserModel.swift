@@ -32,7 +32,11 @@ final class LibraryBrowserModel: ObservableObject {
             selectedPhotoID = nil
             return
         }
+        let previousPhotoID = selectedPhotoID
         await loadPhotos(in: selectedCollectionID)
+        if let previousPhotoID, photos.contains(where: { $0.id == previousPhotoID }) {
+            selectedPhotoID = previousPhotoID
+        }
     }
 
     func loadPhotos(in collectionID: String?) async {

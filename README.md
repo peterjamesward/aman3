@@ -28,6 +28,14 @@ Choose **File > Import Photos…** to request read access to Photos and list top
 
 Use **Browse** to navigate the imported folder and album hierarchy in page order, or **Search** to find recognized text and inspect matching pages with OCR highlights and their full archive location.
 
+**Settings > Language models** connects to Ollama, starts its local service if needed, and lists installed text-generation models for summarisation. The endpoint and model selection are saved; if Ollama cannot be reached at launch, Settings opens to this section with the connection problem. Cloud models are marked with a privacy warning because OCR text is sent to their remote host. Context and output token limits are configurable from 4k to 256k in 4k (4,096-token) steps, and are sent to Ollama as `num_ctx` and `num_predict` respectively (defaults: 256k context and 4k output).
+
+Pages with OCR text and no current summary are processed sequentially by a background worker. It requests a concise structured title, optional printed page number, and summary; thinking content is not displayed. Summary fields are stored with each page, while pending work is derived from missing or stale summaries rather than a separate job table, so incomplete work is discovered again at launch. Overview reports pages summarised and can start or retry the remaining work. The Pages list and Summary preview tab fall back to OCR text until a current summary is available, and the window footer shows the remaining request count.
+
+Page numbers are extracted from OCR only when they appear explicitly printed; the model can still misread or misidentify them, so verify a page number against the source image before relying on it.
+
+When Ollama returns a response the app cannot decode, the latest raw failed response envelope (up to 16 KB) is saved to `~/Library/Application Support/Aman/ollama-response.log`; the queue error shows the file path. Prompts and successful responses are not logged. A failed response may still contain text echoed from OCR, so review it before sharing.
+
 ## UI conventions
 
 Use semantic system colors, SF Symbols, platform-native controls, and standard SwiftUI typography so the interface follows system appearance and accessibility settings. Prefer clear hierarchy, comfortable spacing, concise labels, and resizable layouts over fixed-position designs. Keep shared styling in the design system and build new screens from small, reusable components.

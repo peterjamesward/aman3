@@ -1,11 +1,20 @@
+import AppKit
 import SwiftUI
 
 struct AppShellView: View {
     @State private var selection: AppSection? = .overview
     @State private var isSidebarVisible = true
+    @State private var didCheckOllamaAtLaunch = false
+    @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
     @AppStorage("compactLayout") private var isCompactLayout = false
     @AppStorage("showSampleActivity") private var showSampleActivity = true
+    @AppStorage("ollamaURL") private var ollamaURL = ""
+    @AppStorage("ollamaSummarizationModel") private var ollamaSummarizationModel = ""
+    @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
+    @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
+    @AppStorage("ollamaStartupProblem") private var ollamaStartupProblem = ""
+    @AppStorage("settingsSelectedSection") private var settingsSelectedSection = "general"
 
     var body: some View {
         HSplitView {
@@ -74,6 +83,7 @@ struct AppShellView: View {
                     switch selection ?? .overview {
                     case .overview:
                         OverviewView(compactLayout: isCompactLayout)
+                            .environmentObject(summaryQueue)
                     case .browse:
                         BrowseView()
                     case .search:
@@ -86,6 +96,94 @@ struct AppShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
+            resumeSummaryQueue()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photoSummaryConfigurationDidChange)) { _ in
+            resumeSummaryQueue(forceRestart: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .showLanguageModelSettings)) { _ in
+            settingsSelectedSection = "languageModels"
+            openSettingsWindow()
+        }
+        .onChange(of: ollamaSummarizationModel) { _ in
+            resumeSummaryQueue(forceRestart: true)
+        }
+        .task {
+            await checkOllamaAtLaunch()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            summaryStatusFooter
+        }
+    }
+
+    private var summaryStatusFooter: some View {
+        HStack(spacing: 8) {
+            if summaryQueue.isRunning {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(summaryQueue.isRunning ? "Summarising" : "Summaries")
+            Text("\(summaryQueue.remainingRequests) requests remaining")
+                .monospacedDigit()
+            Spacer()
+            if let problem = summaryQueue.problem {
+                Label("Paused", systemImage: "exclamationmark.triangle")
+                    .help(problem)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private func checkOllamaAtLaunch() async {
+        guard !didCheckOllamaAtLaunch else { return }
+        didCheckOllamaAtLaunch = true
+
+        do {
+            let connection = try await OllamaService.shared.connectOrStart(preferredURL: ollamaURL)
+            ollamaURL = connection.baseURL.absoluteString
+            guard !connection.models.isEmpty else {
+                throw OllamaServiceError.noSummarizationModels
+            }
+            if !connection.models.contains(where: { $0.name == ollamaSummarizationModel }) {
+                ollamaSummarizationModel = connection.models.first(where: { !$0.isCloud })?.name ?? ""
+            }
+            ollamaStartupProblem = ""
+            if ollamaSummarizationModel.isEmpty {
+                resumeSummaryQueue()
+                settingsSelectedSection = "languageModels"
+                openSettingsWindow()
+                return
+            }
+            resumeSummaryQueue()
+        } catch {
+            ollamaStartupProblem = error.localizedDescription
+            settingsSelectedSection = "languageModels"
+            await summaryQueue.refreshRemaining(
+                model: ollamaSummarizationModel.isEmpty ? nil : ollamaSummarizationModel
+            )
+            openSettingsWindow()
+        }
+    }
+
+    private func resumeSummaryQueue(forceRestart: Bool = false) {
+        summaryQueue.resume(
+            baseURL: ollamaURL,
+            model: ollamaSummarizationModel,
+            contextTokenLimit: ollamaContextTokenLimit,
+            outputTokenLimit: ollamaOutputTokenLimit,
+            forceRestart: forceRestart
+        )
+    }
+
+    private func openSettingsWindow() {
+        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
         }
     }
 

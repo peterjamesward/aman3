@@ -5,6 +5,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case appearance
     case sidebar
     case storage
+    case languageModels
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .sidebar: "Sidebar"
         case .storage: "Storage"
+        case .languageModels: "Language models"
         }
     }
 
@@ -23,6 +25,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .sidebar: "sidebar.left"
         case .storage: "externaldrive"
+        case .languageModels: "cpu"
         }
     }
 }
@@ -52,7 +55,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @State private var selection: SettingsSection? = .general
+    @AppStorage("settingsSelectedSection") private var selectedSectionRaw = SettingsSection.general.rawValue
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage("compactLayout") private var compactLayout = false
@@ -63,13 +66,13 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            List(selection: selectionBinding) {
                 ForEach(SettingsSection.allCases) { section in
                     Label(section.title, systemImage: section.symbol)
                         .tag(section as SettingsSection?)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            selection = section
+                            selectedSectionRaw = section.rawValue
                         }
                 }
             }
@@ -78,7 +81,7 @@ struct SettingsView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
         } detail: {
             settingsDetail
-                .navigationTitle((selection ?? .general).title)
+                .navigationTitle(selectedSection.title)
                 .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationSplitViewStyle(.prominentDetail)
@@ -92,9 +95,20 @@ struct SettingsView: View {
         }
     }
 
+    private var selectedSection: SettingsSection {
+        SettingsSection(rawValue: selectedSectionRaw) ?? .general
+    }
+
+    private var selectionBinding: Binding<SettingsSection?> {
+        Binding(
+            get: { selectedSection },
+            set: { selectedSectionRaw = ($0 ?? .general).rawValue }
+        )
+    }
+
     @ViewBuilder
     private var settingsDetail: some View {
-        switch selection ?? .general {
+        switch selectedSection {
         case .general:
             Form {
                 Section("Overview") {
@@ -166,6 +180,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .padding(24)
+        case .languageModels:
+            LanguageModelsSettingsView()
         }
     }
 

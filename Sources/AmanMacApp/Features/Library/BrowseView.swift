@@ -66,6 +66,11 @@ struct BrowseView: View {
                 await model.refresh()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
+            Task {
+                await model.refresh()
+            }
+        }
         .task {
             await model.loadHierarchy()
         }
@@ -132,31 +137,61 @@ struct BrowseView: View {
 
 struct PhotoListRow: View {
     let document: OCRSearchDocument
+    @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("Page \(document.albumPosition + 1)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                Spacer()
-                Text(document.imageName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if !document.text.isEmpty {
-                Text(document.text)
+            if hasCurrentSummary {
+                HStack {
+                    Text(document.summaryTitle ?? "Untitled page")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer()
+                    if let pageNumber = document.summaryPageNumber {
+                        Text("Page \(pageNumber)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text(document.summaryText ?? "")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-            } else {
-                Text("No text recognized")
-                    .font(.caption)
+                Text(document.imageName)
+                    .font(.caption2)
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            } else {
+                HStack {
+                    Text("Page \(document.albumPosition + 1)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Spacer()
+                    Text(document.imageName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if !document.text.isEmpty {
+                    Text(document.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else {
+                    Text("No text recognized")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    private var hasCurrentSummary: Bool {
+        document.summaryModel == selectedSummaryModel
+            && document.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
+            && document.summaryTitle != nil
+            && document.summaryText != nil
     }
 }

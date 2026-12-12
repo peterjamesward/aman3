@@ -5,9 +5,12 @@ struct LibraryIndexSummary: Equatable, Sendable {
     let folderCount: Int
     let albumCount: Int
     let imageCount: Int
+    let summarizedPageCount: Int
 }
 
 final class OCRIndexStore {
+    static let summaryPromptVersion = 1
+
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -112,6 +115,11 @@ final class OCRIndexStore {
                     hierarchy_ids_json = excluded.hierarchy_ids_json,
                     album_position = excluded.album_position,
                     archive_fields_json = excluded.archive_fields_json,
+                    summary_title = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_title END,
+                    summary_page_number = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_page_number END,
+                    summary_text = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_text END,
+                    summary_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_model END,
+                    summary_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
                     ocr_text = excluded.ocr_text,
                     text_blocks_json = excluded.text_blocks_json,
                     updated_at = excluded.updated_at
@@ -221,21 +229,108 @@ final class OCRIndexStore {
             .compactMap { buildNode($0, ancestors: []) }
     }
 
-    func summary() throws -> LibraryIndexSummary {
+    func summary(model: String? = nil) throws -> LibraryIndexSummary {
+        let modelClause = model == nil ? "" : "AND summary_model = ?"
         let statement = try prepare("""
             SELECT
-                COUNT(DISTINCT CASE WHEN kind = 'folder' THEN collection_identifier END),
-                COUNT(DISTINCT CASE WHEN kind = 'album' THEN collection_identifier END),
-                COUNT(DISTINCT photo_id)
-            FROM photo_hierarchy
+                (SELECT COUNT(DISTINCT collection_identifier)
+                 FROM photo_hierarchy WHERE kind = 'folder'),
+                (SELECT COUNT(DISTINCT collection_identifier)
+                 FROM photo_hierarchy WHERE kind = 'album'),
+                (SELECT COUNT(DISTINCT photo_id) FROM photo_hierarchy),
+                (SELECT COUNT(*) FROM photos
+                 WHERE summary_title IS NOT NULL
+                   AND summary_text IS NOT NULL
+                   AND summary_prompt_version = ? \(modelClause))
             """)
         defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(Self.summaryPromptVersion))
+        if let model {
+            bind(model, to: statement, at: 2)
+        }
         guard sqlite3_step(statement) == SQLITE_ROW else { throw databaseError() }
         return LibraryIndexSummary(
             folderCount: Int(sqlite3_column_int64(statement, 0)),
             albumCount: Int(sqlite3_column_int64(statement, 1)),
-            imageCount: Int(sqlite3_column_int64(statement, 2))
+            imageCount: Int(sqlite3_column_int64(statement, 2)),
+            summarizedPageCount: Int(sqlite3_column_int64(statement, 3))
         )
+    }
+
+    func pendingSummaryCount(model: String?) throws -> Int {
+        let statement: OpaquePointer
+        if let model {
+            statement = try prepare("""
+                SELECT COUNT(*)
+                FROM photos
+                WHERE length(trim(ocr_text)) > 0
+                  AND (
+                    summary_text IS NULL OR summary_title IS NULL
+                    OR COALESCE(summary_model, '') != ?
+                    OR COALESCE(summary_prompt_version, 0) != ?
+                  )
+                """)
+            bind(model, to: statement, at: 1)
+            sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
+        } else {
+            statement = try prepare("""
+                SELECT COUNT(*)
+                FROM photos
+                WHERE length(trim(ocr_text)) > 0
+                  AND (summary_text IS NULL OR summary_title IS NULL)
+                """)
+        }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw databaseError() }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    func nextPageNeedingSummary(model: String) throws -> OCRSearchDocument? {
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos p
+            WHERE length(trim(p.ocr_text)) > 0
+              AND (
+                p.summary_text IS NULL OR p.summary_title IS NULL
+                OR COALESCE(p.summary_model, '') != ?
+                OR COALESCE(p.summary_prompt_version, 0) != ?
+              )
+            ORDER BY p.imported_at, p.hierarchy_json, p.album_position
+            LIMIT 1
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(model, to: statement, at: 1)
+        sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return try readDocument(statement, startingAt: 0)
+    }
+
+    func saveSummary(
+        for documentID: String,
+        title: String,
+        pageNumber: String?,
+        summary: String,
+        model: String
+    ) throws -> Bool {
+        let statement = try prepare("""
+            UPDATE photos
+            SET summary_title = ?, summary_page_number = ?, summary_text = ?,
+                summary_model = ?, summary_prompt_version = ?
+            WHERE id = ? AND length(trim(ocr_text)) > 0
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(title, to: statement, at: 1)
+        if let pageNumber {
+            bind(pageNumber, to: statement, at: 2)
+        } else {
+            sqlite3_bind_null(statement, 2)
+        }
+        bind(summary, to: statement, at: 3)
+        bind(model, to: statement, at: 4)
+        sqlite3_bind_int64(statement, 5, Int64(Self.summaryPromptVersion))
+        bind(documentID, to: statement, at: 6)
+        try stepDone(statement)
+        return sqlite3_changes(database) > 0
     }
 
     func photos(inCollectionIdentifier identifier: String) throws -> [OCRSearchDocument] {
@@ -285,7 +380,7 @@ final class OCRIndexStore {
             let document = try readDocument(statement, startingAt: 0)
             results.append(OCRSearchResult(
                 document: document,
-                snippet: columnText(statement, 10)
+                snippet: columnText(statement, 15)
             ))
         }
         return results
@@ -294,7 +389,9 @@ final class OCRIndexStore {
     private static let documentColumns = """
         p.id, p.asset_identifier, p.image_name, p.hierarchy_json,
         p.hierarchy_ids_json, p.album_position, p.archive_fields_json,
-        p.ocr_text, p.text_blocks_json, p.imported_at
+        p.ocr_text, p.text_blocks_json, p.imported_at,
+        p.summary_title, p.summary_page_number, p.summary_text,
+        p.summary_model, p.summary_prompt_version
         """
 
     private static func searchTokens(_ query: String) -> [String] {
@@ -321,6 +418,11 @@ final class OCRIndexStore {
                 text_blocks_json TEXT NOT NULL,
                 imported_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
+                summary_title TEXT,
+                summary_page_number TEXT,
+                summary_text TEXT,
+                summary_model TEXT,
+                summary_prompt_version INTEGER,
                 UNIQUE(asset_identifier, album_identifier)
             );
             CREATE TABLE IF NOT EXISTS photo_hierarchy (
@@ -341,6 +443,11 @@ final class OCRIndexStore {
                 value TEXT NOT NULL
             );
             """)
+        try ensureColumn("summary_title", declaration: "TEXT")
+        try ensureColumn("summary_page_number", declaration: "TEXT")
+        try ensureColumn("summary_text", declaration: "TEXT")
+        try ensureColumn("summary_model", declaration: "TEXT")
+        try ensureColumn("summary_prompt_version", declaration: "INTEGER")
     }
 
     private func migrateLegacyJSONIfNeeded() throws {
@@ -401,6 +508,15 @@ final class OCRIndexStore {
         }
     }
 
+    private func ensureColumn(_ name: String, declaration: String) throws {
+        let statement = try prepare("PRAGMA table_info(photos)")
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if columnText(statement, 1) == name { return }
+        }
+        try execute("ALTER TABLE photos ADD COLUMN \(name) \(declaration)")
+    }
+
     private func updateSearchIndex(photoID: String) throws {
         let delete = try prepare("DELETE FROM photos_fts WHERE photo_id = ?")
         defer { sqlite3_finalize(delete) }
@@ -457,7 +573,14 @@ final class OCRIndexStore {
             archiveFields: try decode(columnText(statement, offset + 6)),
             text: columnText(statement, offset + 7),
             textBlocks: try decode(columnText(statement, offset + 8)),
-            importedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 9))
+            importedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 9)),
+            summaryTitle: optionalColumnText(statement, offset + 10),
+            summaryPageNumber: optionalColumnText(statement, offset + 11),
+            summaryText: optionalColumnText(statement, offset + 12),
+            summaryModel: optionalColumnText(statement, offset + 13),
+            summaryPromptVersion: sqlite3_column_type(statement, offset + 14) == SQLITE_NULL
+                ? nil
+                : Int(sqlite3_column_int64(statement, offset + 14))
         )
     }
 
@@ -518,6 +641,11 @@ final class OCRIndexStore {
     private func columnText(_ statement: OpaquePointer, _ index: Int32) -> String {
         guard let value = sqlite3_column_text(statement, index) else { return "" }
         return String(cString: value)
+    }
+
+    private func optionalColumnText(_ statement: OpaquePointer, _ index: Int32) -> String? {
+        guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
+        return columnText(statement, index)
     }
 
     private func encode<Value: Encodable>(_ value: Value) throws -> String {

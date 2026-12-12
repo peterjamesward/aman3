@@ -90,6 +90,7 @@ struct PhotoDocumentDetailView: View {
     private enum PreviewTab: String, CaseIterable, Identifiable {
         case image = "Image"
         case text = "Text"
+        case summary = "Summary"
 
         var id: String { rawValue }
     }
@@ -99,6 +100,7 @@ struct PhotoDocumentDetailView: View {
 
     @StateObject private var imageModel = PhotoAssetImageModel()
     @State private var selectedTab: PreviewTab = .image
+    @AppStorage("ollamaSummarizationModel") private var selectedSummaryModel = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -124,7 +126,7 @@ struct PhotoDocumentDetailView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 240)
+            .frame(maxWidth: 360)
 
             Group {
                 switch selectedTab {
@@ -132,6 +134,8 @@ struct PhotoDocumentDetailView: View {
                     imagePreview
                 case .text:
                     textPreview
+                case .summary:
+                    summaryPreview
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -226,6 +230,41 @@ struct PhotoDocumentDetailView: View {
                 .padding(14)
         }
         .background(.regularMaterial)
+    }
+
+    private var summaryPreview: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if hasCurrentSummary {
+                    Text(document.summaryTitle ?? "Untitled page")
+                        .font(.title2.weight(.semibold))
+                    if let pageNumber = document.summaryPageNumber {
+                        Text("Page \(pageNumber)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(document.summaryText ?? "")
+                        .font(.body)
+                        .textSelection(.enabled)
+                } else {
+                    Text("Summary pending")
+                        .font(.headline)
+                    Text(document.text.isEmpty ? "No OCR text is available for this image." : document.text)
+                        .font(.body)
+                        .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+        }
+        .background(.regularMaterial)
+    }
+
+    private var hasCurrentSummary: Bool {
+        document.summaryModel == selectedSummaryModel
+            && document.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
+            && document.summaryTitle != nil
+            && document.summaryText != nil
     }
 
     private var matchingTextBlocks: [OCRTextBlock] {

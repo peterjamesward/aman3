@@ -29,6 +29,11 @@ struct OCRSearchDocument: Codable, Identifiable, Sendable {
     let text: String
     let textBlocks: [OCRTextBlock]
     let importedAt: Date
+    var summaryTitle: String? = nil
+    var summaryPageNumber: String? = nil
+    var summaryText: String? = nil
+    var summaryModel: String? = nil
+    var summaryPromptVersion: Int? = nil
 }
 
 extension OCRSearchDocument {
@@ -43,6 +48,11 @@ extension OCRSearchDocument {
         case text
         case textBlocks
         case importedAt
+        case summaryTitle
+        case summaryPageNumber
+        case summaryText
+        case summaryModel
+        case summaryPromptVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -60,7 +70,12 @@ extension OCRSearchDocument {
                 ?? ArchiveAlbumFields.parse(hierarchy.last ?? ""),
             text: try container.decode(String.self, forKey: .text),
             textBlocks: try container.decodeIfPresent([OCRTextBlock].self, forKey: .textBlocks) ?? [],
-            importedAt: try container.decode(Date.self, forKey: .importedAt)
+            importedAt: try container.decode(Date.self, forKey: .importedAt),
+            summaryTitle: try container.decodeIfPresent(String.self, forKey: .summaryTitle),
+            summaryPageNumber: try container.decodeIfPresent(String.self, forKey: .summaryPageNumber),
+            summaryText: try container.decodeIfPresent(String.self, forKey: .summaryText),
+            summaryModel: try container.decodeIfPresent(String.self, forKey: .summaryModel),
+            summaryPromptVersion: try container.decodeIfPresent(Int.self, forKey: .summaryPromptVersion)
         )
     }
 }

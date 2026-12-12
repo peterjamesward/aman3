@@ -82,6 +82,9 @@ struct SearchView: View {
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             model.refresh()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
+            model.refresh()
+        }
     }
 
     @ViewBuilder
