@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "AmanMacApp", targets: ["AmanMacApp"])
     ],
     targets: [
-        .executableTarget(name: "AmanMacApp")
+        .executableTarget(name: "AmanMacApp"),
+        .testTarget(name: "AmanMacAppTests", dependencies: ["AmanMacApp"])
     ]
 )

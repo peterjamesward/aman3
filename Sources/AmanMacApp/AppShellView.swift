@@ -33,12 +33,16 @@ struct AppShellView: View {
                             ForEach(orderedSections) { section in
                                 Label(section.title, systemImage: section.symbol)
                                     .tag(section as AppSection?)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        selection = section
+                                    }
                             }
                         }
                     }
                     .listStyle(.sidebar)
                 }
-                .frame(minWidth: 210, idealWidth: 260, maxWidth: 420, maxHeight: .infinity)
+                .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
             }
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
@@ -70,20 +74,10 @@ struct AppShellView: View {
                     switch selection ?? .overview {
                     case .overview:
                         OverviewView(compactLayout: isCompactLayout)
-                    case .projects:
-                        FeaturePlaceholderView(
-                            title: "Projects",
-                            description: "A focused space for the work you are building.",
-                            symbol: "folder",
-                            compactLayout: isCompactLayout
-                        )
-                    case .activity:
-                        FeaturePlaceholderView(
-                            title: "Activity",
-                            description: "Recent updates from across your workspace.",
-                            symbol: "clock.arrow.circlepath",
-                            compactLayout: isCompactLayout
-                        )
+                    case .browse:
+                        BrowseView()
+                    case .search:
+                        SearchView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

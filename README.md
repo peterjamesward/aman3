@@ -22,9 +22,11 @@ You can also open `Package.swift` in Xcode to build and run the app from the IDE
 
 Add a feature by defining its destination in `AppSection`, then implement its view under `Features` and connect it in `AppShellView`.
 
-The main window uses a native, draggable split view. Its views list and detail area each have their own header and toolbar controls, in addition to the unified window title bar and toolbar. Add or replace destinations in `AppSection` and the detail switch in `AppShellView` to define your app's view variants.
+The main window uses a native, draggable split view. Its navigation sidebar opens at its minimum width; the content area has its own header and toolbar alongside the unified window title bar and toolbar. Overview reports indexed folder, album, and image counts. Browse provides a resizable two-pane layout with the hierarchy and ordered pages on the left and the selected page on the right. The preview switches between full-size image and OCR text, with matching text highlighted in the image during Search.
 
-Choose **File > Import Photos…** to request read access to Photos and list top-level folders with recursive image counts. This is a preview only; it does not import or modify library items.
+Choose **File > Import Photos…** to request read access to Photos and list top-level folders with recursive image counts. Select a folder and choose **Import** to download cloud-only images as needed, recognize text on-device with Vision at full resolution, and store searchable text and OCR bounds in a local SQLite FTS5 index at `~/Library/Application Support/Aman/photos.sqlite`. The index retains Photos asset references, folder and album hierarchy, parsed archive fields, and each image's position in its album. Repeated imports skip already indexed images while refreshing their location and order. Image data is processed in memory and is not copied into the index; Photos items are not modified. Cancelling stops the current PhotoKit request and preserves completed work. Unreadable images are reported with their hierarchy and skipped while the rest of the folder is processed. Existing `ocr-index.json` data is migrated to SQLite on first access. Use **Settings > Storage** to delete all locally imported photo text and index data without changing Photos originals.
+
+Use **Browse** to navigate the imported folder and album hierarchy in page order, or **Search** to find recognized text and inspect matching pages with OCR highlights and their full archive location.
 
 ## UI conventions
 

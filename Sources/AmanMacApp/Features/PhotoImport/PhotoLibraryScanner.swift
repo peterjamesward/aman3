@@ -25,24 +25,32 @@ enum PhotoLibraryScanner {
         }
     }
 
-    private static func photoCount(in folder: PHCollectionList) -> Int {
-        let collections = PHCollectionList.fetchCollections(in: folder, options: nil)
-        var count = 0
-        let imageOptions = PHFetchOptions()
-        imageOptions.predicate = NSPredicate(
-            format: "mediaType == %d",
-            PHAssetMediaType.image.rawValue
-        )
-
-        collections.enumerateObjects { collection, _, _ in
+    static func photoCount(in folder: PHCollectionList) -> Int {
+        collections(in: folder).reduce(into: 0) { count, collection in
             if let album = collection as? PHAssetCollection {
-                count += PHAsset.fetchAssets(in: album, options: imageOptions).count
+                count += PHAsset.fetchAssets(in: album, options: imageOptions()).count
             } else if let nestedFolder = collection as? PHCollectionList,
                       nestedFolder.collectionListType == .folder {
                 count += photoCount(in: nestedFolder)
             }
         }
+    }
 
-        return count
+    static func collections(in folder: PHCollectionList) -> [PHCollection] {
+        let result = PHCollectionList.fetchCollections(in: folder, options: nil)
+        var collections: [PHCollection] = []
+        result.enumerateObjects { collection, _, _ in
+            collections.append(collection)
+        }
+        return collections
+    }
+
+    static func imageOptions() -> PHFetchOptions {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(
+            format: "mediaType == %d",
+            PHAssetMediaType.image.rawValue
+        )
+        return options
     }
 }

@@ -1,8 +1,27 @@
 import SwiftUI
 
+@MainActor
+private final class OverviewIndexModel: ObservableObject {
+    @Published private(set) var summary: LibraryIndexSummary?
+    @Published private(set) var errorMessage: String?
+
+    func refresh() async {
+        do {
+            summary = try await Task.detached(priority: .userInitiated) {
+                try OCRIndexStore().summary()
+            }.value
+            errorMessage = nil
+        } catch {
+            summary = nil
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
 struct OverviewView: View {
     let compactLayout: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
+    @StateObject private var indexModel = OverviewIndexModel()
 
     private let columns = [
         GridItem(.flexible(), spacing: 16),
@@ -23,23 +42,30 @@ struct OverviewView: View {
 
                 LazyVGrid(columns: columns, spacing: compactLayout ? 10 : 16) {
                     MetricCard(
-                        title: "Active projects",
-                        value: "08",
-                        detail: "Across your workspace",
+                        title: "Folders",
+                        value: indexModel.summary?.folderCount.formatted() ?? "—",
+                        detail: "In the imported archive",
                         symbol: "folder"
                     )
                     MetricCard(
-                        title: "Tasks completed",
-                        value: "24",
-                        detail: "This week",
-                        symbol: "checkmark.circle"
+                        title: "Albums",
+                        value: indexModel.summary?.albumCount.formatted() ?? "—",
+                        detail: "In the imported archive",
+                        symbol: "rectangle.stack"
                     )
                     MetricCard(
-                        title: "Team members",
-                        value: "06",
-                        detail: "Collaborating with you",
-                        symbol: "person.2"
+                        title: "Images processed",
+                        value: indexModel.summary?.imageCount.formatted() ?? "—",
+                        detail: "Indexed from Photos",
+                        symbol: "photo"
                     )
+                }
+
+                if let errorMessage = indexModel.errorMessage {
+                    Label("Could not load archive counts: \(errorMessage)", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
 
                 if showSampleActivity {
@@ -80,6 +106,14 @@ struct OverviewView: View {
             .padding(compactLayout ? 20 : DesignTokens.pagePadding)
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .task {
+            await indexModel.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
+            Task {
+                await indexModel.refresh()
+            }
         }
     }
 }

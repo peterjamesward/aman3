@@ -4,6 +4,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
     case sidebar
+    case storage
 
     var id: String { rawValue }
 
@@ -12,6 +13,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .appearance: "Appearance"
         case .sidebar: "Sidebar"
+        case .storage: "Storage"
         }
     }
 
@@ -20,6 +22,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "paintbrush"
         case .sidebar: "sidebar.left"
+        case .storage: "externaldrive"
         }
     }
 }
@@ -54,6 +57,9 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage("compactLayout") private var compactLayout = false
     @AppStorage("sortViewsAlphabetically") private var sortViewsAlphabetically = false
+    @State private var isDeleteConfirmationPresented = false
+    @State private var isDeletingPhotoData = false
+    @State private var storageError: String?
 
     var body: some View {
         NavigationSplitView {
@@ -61,6 +67,10 @@ struct SettingsView: View {
                 ForEach(SettingsSection.allCases) { section in
                     Label(section.title, systemImage: section.symbol)
                         .tag(section as SettingsSection?)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selection = section
+                        }
                 }
             }
             .listStyle(.sidebar)
@@ -72,6 +82,14 @@ struct SettingsView: View {
                 .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationSplitViewStyle(.prominentDetail)
+        .alert("Delete all photo data?", isPresented: $isDeleteConfirmationPresented) {
+            Button("Delete Data", role: .destructive) {
+                deletePhotoData()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes imported text and index data from Aman. Photos in your library will not be changed.")
+        }
     }
 
     @ViewBuilder
@@ -123,6 +141,47 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .padding(24)
+        case .storage:
+            Form {
+                Section("Photos index") {
+                    Text("Remove all text and index data imported from Photos. This is useful for testing a fresh import.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+
+                    Button("Delete All Photo Data…", role: .destructive) {
+                        isDeleteConfirmationPresented = true
+                    }
+                    .disabled(isDeletingPhotoData)
+
+                    if isDeletingPhotoData {
+                        ProgressView("Deleting photo data…")
+                    }
+
+                    if let storageError {
+                        Label(storageError, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .padding(24)
+        }
+    }
+
+    private func deletePhotoData() {
+        isDeletingPhotoData = true
+        storageError = nil
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try OCRIndexStore(migrateLegacyJSON: false).deleteAllIndexedData()
+                }.value
+                NotificationCenter.default.post(name: .photoLibraryIndexDidChange, object: nil)
+            } catch {
+                storageError = error.localizedDescription
+            }
+            isDeletingPhotoData = false
         }
     }
 }
