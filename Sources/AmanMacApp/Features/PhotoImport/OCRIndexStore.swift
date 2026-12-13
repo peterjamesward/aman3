@@ -28,24 +28,28 @@ struct LibraryIndexSummary: Equatable, Sendable {
     let imageCount: Int
     let summarizedPageCount: Int
     let summarizedAlbumCount: Int
+    let knowledgeEntryCount: Int
 
     init(
         folderCount: Int,
         albumCount: Int,
         imageCount: Int,
         summarizedPageCount: Int,
-        summarizedAlbumCount: Int = 0
+        summarizedAlbumCount: Int = 0,
+        knowledgeEntryCount: Int = 0
     ) {
         self.folderCount = folderCount
         self.albumCount = albumCount
         self.imageCount = imageCount
         self.summarizedPageCount = summarizedPageCount
         self.summarizedAlbumCount = summarizedAlbumCount
+        self.knowledgeEntryCount = knowledgeEntryCount
     }
 }
 
 final class OCRIndexStore {
     static let summaryPromptVersion = 2
+    static let knowledgePromptVersion = 1
 
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
@@ -79,6 +83,9 @@ final class OCRIndexStore {
         sqlite3_busy_timeout(database, 5_000)
         try execute("PRAGMA foreign_keys = ON")
         try createSchema()
+        try migrateKnowledgeIdentityIfNeeded()
+        try migrateKnowledgeTypeCatalogIfNeeded()
+        try migrateKnowledgeCitationTypesIfNeeded()
         if customURL == nil, migrateLegacyJSON {
             try migrateLegacyJSONIfNeeded()
         }
@@ -197,6 +204,8 @@ final class OCRIndexStore {
                     possible_author = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.possible_author END,
                     summary_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_model END,
                     summary_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
+                    knowledge_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_model END,
+                    knowledge_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_prompt_version END,
                     ocr_text = excluded.ocr_text,
                     text_blocks_json = excluded.text_blocks_json,
                     updated_at = excluded.updated_at
@@ -225,6 +234,19 @@ final class OCRIndexStore {
                 hierarchy: document.hierarchy,
                 identifiers: document.hierarchyIdentifiers
             )
+            if previousState.map({ $0.text != document.text }) == true {
+                let deleteCitations = try prepare("DELETE FROM knowledge_citations WHERE photo_id = ?")
+                defer { sqlite3_finalize(deleteCitations) }
+                bind(document.id, to: deleteCitations, at: 1)
+                try stepDone(deleteCitations)
+                try execute("""
+                    DELETE FROM knowledge_entities
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM knowledge_citations
+                        WHERE knowledge_citations.entity_id = knowledge_entities.id
+                    )
+                    """)
+            }
             let shouldInvalidateAlbumSummary = previousState.map {
                 $0.text != document.text
                     || $0.hierarchy != document.hierarchy
@@ -240,6 +262,9 @@ final class OCRIndexStore {
         try transaction {
             try execute("DELETE FROM photos_fts")
             try execute("DELETE FROM album_summaries")
+            try execute("DELETE FROM knowledge_citations")
+            try execute("DELETE FROM knowledge_entities")
+            try execute("DELETE FROM knowledge_type_catalog")
             try execute("DELETE FROM photos")
         }
 
@@ -330,7 +355,8 @@ final class OCRIndexStore {
                    AND summary_prompt_version = ? \(modelClause)),
                 (SELECT COUNT(*) FROM album_summaries
                  WHERE summary_text IS NOT NULL
-                   AND prompt_version = ? \(modelClause))
+                       AND prompt_version = ? \(modelClause)),
+                    (SELECT COUNT(*) FROM knowledge_entities)
             """)
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int64(statement, 1, Int64(Self.summaryPromptVersion))
@@ -345,8 +371,241 @@ final class OCRIndexStore {
             albumCount: Int(sqlite3_column_int64(statement, 1)),
             imageCount: Int(sqlite3_column_int64(statement, 2)),
             summarizedPageCount: Int(sqlite3_column_int64(statement, 3)),
-            summarizedAlbumCount: Int(sqlite3_column_int64(statement, 4))
+            summarizedAlbumCount: Int(sqlite3_column_int64(statement, 4)),
+            knowledgeEntryCount: Int(sqlite3_column_int64(statement, 5))
         )
+    }
+
+    func knowledgeEntries() throws -> [KnowledgeBaseEntry] {
+        let statement = try prepare("""
+            SELECT e.id, e.title, c.types, c.observed_types, \(Self.documentColumns)
+            FROM knowledge_entities e
+            JOIN knowledge_citations c ON c.entity_id = e.id
+            JOIN photos p ON p.id = c.photo_id
+            ORDER BY e.title COLLATE NOCASE, p.hierarchy_json, p.album_position
+            """)
+        defer { sqlite3_finalize(statement) }
+
+        var entries: [KnowledgeBaseEntry] = []
+        var entryIndexes: [String: Int] = [:]
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { return entries }
+            guard step == SQLITE_ROW else { throw databaseError() }
+
+            let id = columnText(statement, 0)
+            let types = KnowledgeEntityType.decodeStoredTypes(columnText(statement, 2))
+            let observedTypes: [String] = try decode(columnText(statement, 3))
+            let page = try readDocument(statement, startingAt: 4)
+            if let index = entryIndexes[id] {
+                entries[index].citations.append(page)
+                let mergedTypes = Set(entries[index].types).union(types)
+                entries[index].types = KnowledgeEntityType.ordered(mergedTypes)
+                entries[index].observedTypes = Array(
+                    Set(entries[index].observedTypes).union(observedTypes)
+                ).sorted()
+            } else {
+                entryIndexes[id] = entries.count
+                entries.append(KnowledgeBaseEntry(
+                    id: id,
+                    title: columnText(statement, 1),
+                    types: types,
+                    observedTypes: observedTypes,
+                    citations: [page]
+                ))
+            }
+        }
+    }
+
+    func rebuildKnowledgeBase() throws {
+        try transaction {
+            try execute("DELETE FROM knowledge_citations")
+            try execute("DELETE FROM knowledge_entities")
+            try execute("DELETE FROM knowledge_type_catalog")
+            try execute("""
+                UPDATE photos
+                SET knowledge_model = NULL, knowledge_prompt_version = NULL
+                WHERE length(trim(ocr_text)) > 0
+                """)
+        }
+    }
+
+    func pendingKnowledgeCount(model: String?) throws -> Int {
+        let statement: OpaquePointer
+        if let model {
+            statement = try prepare("""
+                SELECT COUNT(*) FROM photos
+                WHERE length(trim(ocr_text)) > 0
+                  AND (
+                    COALESCE(knowledge_model, '') != ?
+                    OR COALESCE(knowledge_prompt_version, 0) != ?
+                  )
+                """)
+            bind(model, to: statement, at: 1)
+            sqlite3_bind_int64(statement, 2, Int64(Self.knowledgePromptVersion))
+        } else {
+            statement = try prepare("""
+                SELECT COUNT(*) FROM photos
+                WHERE length(trim(ocr_text)) > 0
+                  AND (
+                    knowledge_model IS NULL
+                    OR COALESCE(knowledge_prompt_version, 0) != ?
+                  )
+                """)
+            sqlite3_bind_int64(statement, 1, Int64(Self.knowledgePromptVersion))
+        }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw databaseError() }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    func nextPageNeedingKnowledgeExtraction(model: String) throws -> OCRSearchDocument? {
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos p
+            WHERE length(trim(p.ocr_text)) > 0
+              AND (
+                COALESCE(p.knowledge_model, '') != ?
+                OR COALESCE(p.knowledge_prompt_version, 0) != ?
+              )
+            ORDER BY p.imported_at, p.hierarchy_json, p.album_position
+            LIMIT 1
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(model, to: statement, at: 1)
+        sqlite3_bind_int64(statement, 2, Int64(Self.knowledgePromptVersion))
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return try readDocument(statement, startingAt: 0)
+    }
+
+    func saveKnowledgeEntities(
+        _ entities: [OllamaKnowledgeEntity],
+        for photoID: String,
+        model: String
+    ) throws {
+        let observedTypes = Set(entities.compactMap {
+            KnowledgeEntityType.observedType(from: $0.observedType)
+        })
+        var detectedByName: [
+            String: (title: String, types: Set<KnowledgeEntityType>, observedTypes: Set<String>)
+        ] = [:]
+        for entity in entities {
+            guard let name = KnowledgeEntityName.canonical(entity.title) else { continue }
+            var detected = detectedByName[name.key] ?? (name.title, [], [])
+            detected.types.insert(entity.type)
+            detected.observedTypes.insert(entity.observedType)
+            detectedByName[name.key] = detected
+        }
+
+        try transaction {
+            let existingCitations = try prepare(
+                "SELECT entity_id FROM knowledge_citations WHERE photo_id = ?"
+            )
+            defer { sqlite3_finalize(existingCitations) }
+            bind(photoID, to: existingCitations, at: 1)
+            var affectedEntryIDs = Set(detectedByName.keys)
+            while sqlite3_step(existingCitations) == SQLITE_ROW {
+                affectedEntryIDs.insert(columnText(existingCitations, 0))
+            }
+
+            let deleteCitations = try prepare("DELETE FROM knowledge_citations WHERE photo_id = ?")
+            defer { sqlite3_finalize(deleteCitations) }
+            bind(photoID, to: deleteCitations, at: 1)
+            try stepDone(deleteCitations)
+
+            let insertEntity = try prepare("""
+                INSERT OR IGNORE INTO knowledge_entities (id, title, type)
+                VALUES (?, ?, ?)
+                """)
+            defer { sqlite3_finalize(insertEntity) }
+            let insertObservedType = try prepare(
+                "INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)"
+            )
+            defer { sqlite3_finalize(insertObservedType) }
+            let readEntityTypes = try prepare("SELECT types FROM knowledge_citations WHERE entity_id = ?")
+            defer { sqlite3_finalize(readEntityTypes) }
+            let updateEntityTypes = try prepare("UPDATE knowledge_entities SET type = ? WHERE id = ?")
+            defer { sqlite3_finalize(updateEntityTypes) }
+            let insertCitation = try prepare("""
+                INSERT OR IGNORE INTO knowledge_citations (entity_id, photo_id, types, observed_types)
+                VALUES (?, ?, ?, ?)
+                """)
+            defer { sqlite3_finalize(insertCitation) }
+
+            for observedType in observedTypes {
+                bind(observedType, to: insertObservedType, at: 1)
+                try stepDone(insertObservedType)
+                sqlite3_reset(insertObservedType)
+                sqlite3_clear_bindings(insertObservedType)
+            }
+
+            for (entityID, detected) in detectedByName {
+                sqlite3_reset(insertEntity)
+                sqlite3_clear_bindings(insertEntity)
+                bind(entityID, to: insertEntity, at: 1)
+                bind(detected.title, to: insertEntity, at: 2)
+                bind(KnowledgeEntityType.encodeStoredTypes(detected.types), to: insertEntity, at: 3)
+                try stepDone(insertEntity)
+
+                sqlite3_reset(insertCitation)
+                sqlite3_clear_bindings(insertCitation)
+                bind(entityID, to: insertCitation, at: 1)
+                bind(photoID, to: insertCitation, at: 2)
+                bind(KnowledgeEntityType.encodeStoredTypes(detected.types), to: insertCitation, at: 3)
+                bind(try encode(detected.observedTypes.sorted()), to: insertCitation, at: 4)
+                try stepDone(insertCitation)
+            }
+
+            for entityID in affectedEntryIDs {
+                sqlite3_reset(readEntityTypes)
+                sqlite3_clear_bindings(readEntityTypes)
+                bind(entityID, to: readEntityTypes, at: 1)
+                var mergedTypes = Set<KnowledgeEntityType>()
+                while sqlite3_step(readEntityTypes) == SQLITE_ROW {
+                    mergedTypes.formUnion(KnowledgeEntityType.decodeStoredTypes(columnText(readEntityTypes, 0)))
+                }
+                guard !mergedTypes.isEmpty else { continue }
+                sqlite3_reset(updateEntityTypes)
+                sqlite3_clear_bindings(updateEntityTypes)
+                bind(KnowledgeEntityType.encodeStoredTypes(mergedTypes), to: updateEntityTypes, at: 1)
+                bind(entityID, to: updateEntityTypes, at: 2)
+                try stepDone(updateEntityTypes)
+            }
+
+            try execute("""
+                DELETE FROM knowledge_entities
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM knowledge_citations
+                    WHERE knowledge_citations.entity_id = knowledge_entities.id
+                )
+                """)
+
+            let updatePhoto = try prepare("""
+                UPDATE photos
+                SET knowledge_model = ?, knowledge_prompt_version = ?
+                WHERE id = ? AND length(trim(ocr_text)) > 0
+                """)
+            defer { sqlite3_finalize(updatePhoto) }
+            bind(model, to: updatePhoto, at: 1)
+            sqlite3_bind_int64(updatePhoto, 2, Int64(Self.knowledgePromptVersion))
+            bind(photoID, to: updatePhoto, at: 3)
+            try stepDone(updatePhoto)
+        }
+    }
+
+    func distinctKnowledgeTypes() throws -> [String] {
+        let statement = try prepare("""
+            SELECT type FROM knowledge_type_catalog
+            ORDER BY type COLLATE NOCASE
+            """)
+        defer { sqlite3_finalize(statement) }
+        var types: [String] = []
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { return types }
+            guard step == SQLITE_ROW else { throw databaseError() }
+            types.append(columnText(statement, 0))
+        }
     }
 
     func pendingSummaryCount(model: String?) throws -> Int {
@@ -649,6 +908,8 @@ final class OCRIndexStore {
                 possible_author TEXT,
                 summary_model TEXT,
                 summary_prompt_version INTEGER,
+                knowledge_model TEXT,
+                knowledge_prompt_version INTEGER,
                 UNIQUE(asset_identifier, album_identifier)
             );
             CREATE TABLE IF NOT EXISTS photo_hierarchy (
@@ -677,12 +938,181 @@ final class OCRIndexStore {
                 prompt_version INTEGER NOT NULL,
                 updated_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS knowledge_entities (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                type TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS knowledge_citations (
+                entity_id TEXT NOT NULL REFERENCES knowledge_entities(id) ON DELETE CASCADE,
+                photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+                types TEXT NOT NULL DEFAULT '',
+                observed_types TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY(entity_id, photo_id)
+            );
+            CREATE TABLE IF NOT EXISTS knowledge_type_catalog (
+                type TEXT PRIMARY KEY
+            );
             """)
         try ensureColumn("summary_title", declaration: "TEXT")
         try ensureColumn("summary_text", declaration: "TEXT")
         try ensureColumn("possible_author", declaration: "TEXT")
         try ensureColumn("summary_model", declaration: "TEXT")
         try ensureColumn("summary_prompt_version", declaration: "INTEGER")
+        try ensureColumn("knowledge_model", declaration: "TEXT")
+        try ensureColumn("knowledge_prompt_version", declaration: "INTEGER")
+        try ensureTableColumn(
+            "knowledge_citations",
+            name: "types",
+            declaration: "TEXT NOT NULL DEFAULT ''"
+        )
+        try ensureTableColumn(
+            "knowledge_citations",
+            name: "observed_types",
+            declaration: "TEXT NOT NULL DEFAULT '[]'"
+        )
+    }
+
+    private func migrateKnowledgeIdentityIfNeeded() throws {
+        guard try metadataValue(for: "knowledge_identity_version") != "2" else { return }
+
+        struct MigratedEntry {
+            let title: String
+            var types: Set<KnowledgeEntityType>
+            var citationIDs: Set<String>
+        }
+
+        let citationsStatement = try prepare("SELECT entity_id, photo_id FROM knowledge_citations")
+        defer { sqlite3_finalize(citationsStatement) }
+        var citationIDsByEntry: [String: Set<String>] = [:]
+        while sqlite3_step(citationsStatement) == SQLITE_ROW {
+            citationIDsByEntry[columnText(citationsStatement, 0), default: []]
+                .insert(columnText(citationsStatement, 1))
+        }
+
+        let entriesStatement = try prepare("SELECT id, title, type FROM knowledge_entities")
+        defer { sqlite3_finalize(entriesStatement) }
+        var migratedEntries: [String: MigratedEntry] = [:]
+        while sqlite3_step(entriesStatement) == SQLITE_ROW {
+            let id = columnText(entriesStatement, 0)
+            guard let name = KnowledgeEntityName.canonical(columnText(entriesStatement, 1)) else { continue }
+            let types = Set(KnowledgeEntityType.decodeStoredTypes(columnText(entriesStatement, 2)))
+            if var entry = migratedEntries[name.key] {
+                entry.types.formUnion(types)
+                entry.citationIDs.formUnion(citationIDsByEntry[id] ?? [])
+                migratedEntries[name.key] = entry
+            } else {
+                migratedEntries[name.key] = MigratedEntry(
+                    title: name.title,
+                    types: types,
+                    citationIDs: citationIDsByEntry[id] ?? []
+                )
+            }
+        }
+
+        try transaction {
+            try execute("DELETE FROM knowledge_citations")
+            try execute("DELETE FROM knowledge_entities")
+            let insertEntity = try prepare("""
+                INSERT INTO knowledge_entities (id, title, type) VALUES (?, ?, ?)
+                """)
+            defer { sqlite3_finalize(insertEntity) }
+            let insertCitation = try prepare("""
+                INSERT INTO knowledge_citations (entity_id, photo_id, types, observed_types)
+                VALUES (?, ?, ?, ?)
+                """)
+            defer { sqlite3_finalize(insertCitation) }
+            let insertObservedType = try prepare(
+                "INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)"
+            )
+            defer { sqlite3_finalize(insertObservedType) }
+
+            for (id, entry) in migratedEntries where !entry.citationIDs.isEmpty {
+                bind(id, to: insertEntity, at: 1)
+                bind(entry.title, to: insertEntity, at: 2)
+                bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertEntity, at: 3)
+                try stepDone(insertEntity)
+                sqlite3_reset(insertEntity)
+                sqlite3_clear_bindings(insertEntity)
+                for type in entry.types {
+                    bind(type.rawValue, to: insertObservedType, at: 1)
+                    try stepDone(insertObservedType)
+                    sqlite3_reset(insertObservedType)
+                    sqlite3_clear_bindings(insertObservedType)
+                }
+
+                for photoID in entry.citationIDs {
+                    bind(id, to: insertCitation, at: 1)
+                    bind(photoID, to: insertCitation, at: 2)
+                    bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertCitation, at: 3)
+                    bind(try encode(entry.types.map(\.rawValue).sorted()), to: insertCitation, at: 4)
+                    try stepDone(insertCitation)
+                    sqlite3_reset(insertCitation)
+                    sqlite3_clear_bindings(insertCitation)
+                }
+            }
+            try setMetadata("knowledge_identity_version", value: "2")
+        }
+    }
+
+    private func migrateKnowledgeTypeCatalogIfNeeded() throws {
+        guard try metadataValue(for: "knowledge_type_catalog_version") != "1" else { return }
+        let statement = try prepare("SELECT type FROM knowledge_entities")
+        defer { sqlite3_finalize(statement) }
+        var types = Set<String>()
+        while sqlite3_step(statement) == SQLITE_ROW {
+            types.formUnion(
+                KnowledgeEntityType.decodeStoredTypes(columnText(statement, 0)).map(\.rawValue)
+            )
+        }
+
+        try transaction {
+            let insert = try prepare("INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)")
+            defer { sqlite3_finalize(insert) }
+            for type in types {
+                bind(type, to: insert, at: 1)
+                try stepDone(insert)
+                sqlite3_reset(insert)
+                sqlite3_clear_bindings(insert)
+            }
+            try setMetadata("knowledge_type_catalog_version", value: "1")
+        }
+    }
+
+    private func migrateKnowledgeCitationTypesIfNeeded() throws {
+        guard try metadataValue(for: "knowledge_citation_types_version") != "1" else { return }
+        let statement = try prepare("""
+            SELECT entity_id, photo_id, types, observed_types
+            FROM knowledge_citations
+            """)
+        defer { sqlite3_finalize(statement) }
+        var updates: [(entityID: String, photoID: String, types: [String])] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let observedTypes: [String] = try decode(columnText(statement, 3))
+            guard observedTypes.isEmpty else { continue }
+            updates.append((
+                entityID: columnText(statement, 0),
+                photoID: columnText(statement, 1),
+                types: KnowledgeEntityType.decodeStoredTypes(columnText(statement, 2)).map(\.rawValue)
+            ))
+        }
+
+        try transaction {
+            let update = try prepare("""
+                UPDATE knowledge_citations SET observed_types = ?
+                WHERE entity_id = ? AND photo_id = ?
+                """)
+            defer { sqlite3_finalize(update) }
+            for citation in updates {
+                bind(try encode(citation.types), to: update, at: 1)
+                bind(citation.entityID, to: update, at: 2)
+                bind(citation.photoID, to: update, at: 3)
+                try stepDone(update)
+                sqlite3_reset(update)
+                sqlite3_clear_bindings(update)
+            }
+            try setMetadata("knowledge_citation_types_version", value: "1")
+        }
     }
 
     private func migrateLegacyJSONIfNeeded() throws {
@@ -750,6 +1180,15 @@ final class OCRIndexStore {
             if columnText(statement, 1) == name { return }
         }
         try execute("ALTER TABLE photos ADD COLUMN \(name) \(declaration)")
+    }
+
+    private func ensureTableColumn(_ table: String, name: String, declaration: String) throws {
+        let statement = try prepare("PRAGMA table_info(\(table))")
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if columnText(statement, 1) == name { return }
+        }
+        try execute("ALTER TABLE \(table) ADD COLUMN \(name) \(declaration)")
     }
 
     private func updateSearchIndex(photoID: String) throws {

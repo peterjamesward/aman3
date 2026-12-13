@@ -1,0 +1,142 @@
+import Foundation
+
+enum KnowledgeEntityType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case person
+    case place
+    case thing
+    case event
+    case concept
+    case organization
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .person: "Person"
+        case .place: "Place"
+        case .thing: "Thing"
+        case .event: "Event"
+        case .concept: "Concept"
+        case .organization: "Organization"
+        case .other: "Other"
+        }
+    }
+
+    static func canonicalType(from value: String) -> KnowledgeEntityType {
+        switch value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: " ")
+        {
+        case "person", "people", "human", "individual":
+            .person
+        case "place", "location", "city", "country", "region", "site":
+            .place
+        case "event", "occasion", "meeting", "date":
+            .event
+        case "concept", "idea", "topic", "legislation", "law", "policy", "position":
+            .concept
+        case "organization", "organisation", "institution", "company", "government", "agency":
+            .organization
+        case "thing", "object", "artifact", "identifier", "publication", "document", "record":
+            .thing
+        default:
+            .other
+        }
+    }
+
+    static func observedType(from value: String) -> String? {
+        let normalized = value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        return normalized.isEmpty ? nil : normalized
+    }
+
+    static func decodeStoredTypes(_ value: String) -> [KnowledgeEntityType] {
+        let types = Set(value.split(separator: "|").map {
+            canonicalType(from: String($0))
+        })
+        return ordered(types.isEmpty ? [.other] : types)
+    }
+
+    static func encodeStoredTypes(_ types: Set<KnowledgeEntityType>) -> String {
+        ordered(types).map(\.rawValue).joined(separator: "|")
+    }
+
+    static func ordered(_ types: Set<KnowledgeEntityType>) -> [KnowledgeEntityType] {
+        allCases.filter(types.contains)
+    }
+}
+
+enum KnowledgeEntityName {
+    static func canonical(_ value: String) -> (title: String, key: String)? {
+        let punctuationRemoved = String(value.unicodeScalars.filter {
+            !CharacterSet.punctuationCharacters.contains($0)
+        })
+        let title = punctuationRemoved.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let digitsOnlyCandidate = title.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+        }
+        guard !title.isEmpty,
+              !digitsOnlyCandidate.isEmpty,
+              !digitsOnlyCandidate.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
+            return nil
+        }
+        let key = title.folding(
+            options: [.caseInsensitive, .diacriticInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        return (title, key)
+    }
+}
+
+struct OllamaKnowledgeEntity: Codable, Hashable, Sendable {
+    let title: String
+    let type: KnowledgeEntityType
+    let observedType: String
+
+    init(title: String, type: KnowledgeEntityType, observedType: String? = nil) {
+        self.title = title
+        self.type = type
+        self.observedType = KnowledgeEntityType.observedType(from: observedType ?? type.rawValue)
+            ?? type.rawValue
+    }
+}
+
+struct KnowledgeBaseEntry: Identifiable, Sendable {
+    let id: String
+    let title: String
+    var types: [KnowledgeEntityType]
+    var observedTypes: [String]
+    var citations: [OCRSearchDocument]
+
+    var typeDescription: String {
+        types.map(\.title).joined(separator: " or ")
+    }
+}
+
+enum OllamaKnowledgeExtraction {
+    private struct Payload: Decodable {
+        struct Entity: Decodable {
+            let title: String?
+            let name: String?
+            let type: String?
+        }
+
+        let entities: [Entity]
+    }
+
+    static func parse(_ content: String) throws -> [OllamaKnowledgeEntity] {
+        let payload = try JSONDecoder().decode(Payload.self, from: Data(content.utf8))
+        return payload.entities.compactMap { entity in
+            guard let rawTitle = entity.title ?? entity.name,
+                  let rawType = entity.type,
+                  let observedType = KnowledgeEntityType.observedType(from: rawType) else { return nil }
+            guard let name = KnowledgeEntityName.canonical(rawTitle) else { return nil }
+            return OllamaKnowledgeEntity(
+                title: String(name.title.prefix(150)),
+                type: KnowledgeEntityType.canonicalType(from: rawType),
+                observedType: observedType
+            )
+        }
+    }
+}

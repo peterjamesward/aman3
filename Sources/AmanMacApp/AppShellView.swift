@@ -111,6 +111,8 @@ struct AppShellView: View {
                                 searchRequestID: $searchRequestID,
                                 searchTermMode: $searchTermMode
                             )
+                        case .knowledgeBase:
+                            KnowledgeBaseView()
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -150,7 +152,7 @@ struct AppShellView: View {
                 ProgressView()
                     .controlSize(.small)
             }
-            Text(summaryQueue.isRunning ? "Summarising" : "Summaries")
+            Text(summaryQueue.isRunning ? "Analyzing archive" : "Archive analysis")
             Text("\(summaryQueue.remainingRequests) requests remaining")
                 .monospacedDigit()
             Spacer()

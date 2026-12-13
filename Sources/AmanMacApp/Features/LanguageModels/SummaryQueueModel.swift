@@ -72,11 +72,22 @@ final class SummaryQueueModel: ObservableObject {
     func refreshRemaining(model: String?) async {
         do {
             remainingRequests = try await Task.detached(priority: .utility) {
-                try OCRIndexStore().pendingSummaryCount(model: model)
+                let store = try OCRIndexStore()
+                return try store.pendingSummaryCount(model: model)
+                    + store.pendingKnowledgeCount(model: model)
             }.value
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    func stopAndWait() async {
+        generation += 1
+        let task = workerTask
+        task?.cancel()
+        await task?.value
+        workerTask = nil
+        isRunning = false
     }
 
     private func processQueue(
@@ -105,7 +116,8 @@ final class SummaryQueueModel: ObservableObject {
                 let snapshot = try await Task.detached(priority: .utility) {
                     let store = try OCRIndexStore()
                     return WorkSnapshot(
-                        remaining: try store.pendingSummaryCount(model: model),
+                        remaining: try store.pendingSummaryCount(model: model)
+                            + store.pendingKnowledgeCount(model: model),
                         page: try store.nextPageNeedingSummary(model: model)
                     )
                 }.value
@@ -156,6 +168,34 @@ final class SummaryQueueModel: ObservableObject {
                     )
                 }.value
                 NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
+            }
+
+            while !Task.isCancelled, generation == currentGeneration {
+                let snapshot = try await Task.detached(priority: .utility) {
+                    let store = try OCRIndexStore()
+                    return (
+                        remaining: try store.pendingSummaryCount(model: model)
+                            + store.pendingKnowledgeCount(model: model),
+                        page: try store.nextPageNeedingKnowledgeExtraction(model: model)
+                    )
+                }.value
+                guard generation == currentGeneration else { return }
+                remainingRequests = snapshot.remaining
+                guard let page = snapshot.page else { break }
+
+                let entities = try await extractKnowledgeEntities(
+                    page,
+                    model: model,
+                    baseURL: connection.baseURL,
+                    contextTokenLimit: contextTokenLimit,
+                    outputTokenLimit: outputTokenLimit
+                )
+                guard !Task.isCancelled, generation == currentGeneration else { return }
+
+                try await Task.detached(priority: .utility) {
+                    try OCRIndexStore().saveKnowledgeEntities(entities, for: page.id, model: model)
+                }.value
+                NotificationCenter.default.post(name: .knowledgeBaseDidChange, object: nil)
             }
         } catch {
             if generation == currentGeneration, !Task.isCancelled {
@@ -220,6 +260,34 @@ final class SummaryQueueModel: ObservableObject {
             }
         }
         throw lastError ?? OllamaServiceError.invalidResponse("The album summary request failed.")
+    }
+
+    private func extractKnowledgeEntities(
+        _ document: OCRSearchDocument,
+        model: String,
+        baseURL: URL,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) async throws -> [OllamaKnowledgeEntity] {
+        var lastError: Error?
+        for attempt in 0..<3 {
+            do {
+                return try await OllamaService.shared.extractKnowledgeEntities(
+                    text: document.text,
+                    imageName: document.imageName,
+                    model: model,
+                    baseURL: baseURL,
+                    contextTokenLimit: contextTokenLimit,
+                    outputTokenLimit: outputTokenLimit
+                )
+            } catch {
+                guard !Task.isCancelled else { throw CancellationError() }
+                lastError = error
+                guard attempt < 2, Self.shouldRetry(error) else { throw error }
+                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
+            }
+        }
+        throw lastError ?? OllamaServiceError.invalidResponse("The knowledge extraction request failed.")
     }
 
     static func shouldRetry(_ error: Error) -> Bool {

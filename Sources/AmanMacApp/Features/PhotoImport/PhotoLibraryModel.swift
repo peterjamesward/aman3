@@ -5,6 +5,7 @@ extension Notification.Name {
     static let photoLibraryIndexDidChange = Notification.Name("photoLibraryIndexDidChange")
     static let photoSummaryConfigurationDidChange = Notification.Name("photoSummaryConfigurationDidChange")
     static let photoSummaryDidChange = Notification.Name("photoSummaryDidChange")
+    static let knowledgeBaseDidChange = Notification.Name("knowledgeBaseDidChange")
     static let showLanguageModelSettings = Notification.Name("showLanguageModelSettings")
 }
 

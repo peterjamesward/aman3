@@ -72,6 +72,9 @@ final class OCRIndexStoreTests: XCTestCase {
             position: 0,
             text: "Council records show a transfer request."
         ))
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "Council", type: .organization)
+        ], for: "asset-1|album-1", model: "local-model")
         XCTAssertTrue(try store.saveAlbumSummary(
             for: "album-1",
             summary: "A council records album.",
@@ -87,6 +90,123 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertTrue(try store.browseTree().isEmpty)
         XCTAssertTrue(try store.search("transfer").isEmpty)
         XCTAssertNil(try store.albumSummary(for: "album-1", model: "local-model"))
+        XCTAssertTrue(try store.knowledgeEntries().isEmpty)
+        XCTAssertEqual(try store.summary().knowledgeEntryCount, 0)
+    }
+
+    func testKnowledgeEntriesMergePageCitationsAndRemoveStaleLinks() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let first = makeDocument(asset: "asset-1", position: 0, text: "The document identifies R.F.7.")
+        let second = makeDocument(asset: "asset-2", position: 1, text: "The document identifies RF7.")
+        try store.upsert(first)
+        try store.upsert(second)
+
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "R.F.7", type: .person),
+            OllamaKnowledgeEntity(title: "123,456", type: .thing)
+        ], for: first.id, model: "local-model")
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "RF7", type: .thing, observedType: "artifact")
+        ], for: second.id, model: "local-model")
+
+        let reopenedStore = try OCRIndexStore(databaseURL: databaseURL)
+        var entries = try reopenedStore.knowledgeEntries()
+        XCTAssertEqual(entries.count, 1)
+        let entity = try XCTUnwrap(entries.first { $0.title == "RF7" })
+        XCTAssertEqual(Set(entity.types), Set([.person, .thing]))
+        XCTAssertEqual(entity.observedTypes, ["artifact", "person"])
+        XCTAssertEqual(Set(entity.citations.map(\.id)), Set([first.id, second.id]))
+        XCTAssertEqual(try reopenedStore.summary().knowledgeEntryCount, 1)
+        XCTAssertEqual(try reopenedStore.pendingKnowledgeCount(model: "local-model"), 0)
+        XCTAssertEqual(try reopenedStore.distinctKnowledgeTypes(), ["artifact", "person", "thing"])
+
+        try reopenedStore.upsert(makeDocument(asset: "asset-1", position: 0, text: "Revised page identifies R.F.7."))
+        entries = try reopenedStore.knowledgeEntries()
+        XCTAssertEqual(entries.first { $0.title == "RF7" }?.citations.map(\.id), [second.id])
+        XCTAssertEqual(entries.first { $0.title == "RF7" }?.types, [.thing])
+        XCTAssertEqual(entries.first { $0.title == "RF7" }?.observedTypes, ["artifact"])
+        XCTAssertEqual(try reopenedStore.pendingKnowledgeCount(model: "local-model"), 1)
+
+        try reopenedStore.saveKnowledgeEntities([], for: first.id, model: "local-model")
+        entries = try reopenedStore.knowledgeEntries()
+        XCTAssertEqual(entries.first { $0.title == "RF7" }?.citations.map(\.id), [second.id])
+
+        try reopenedStore.saveKnowledgeEntities([], for: second.id, model: "local-model")
+        XCTAssertEqual(try reopenedStore.knowledgeEntries().map(\.title), [])
+        XCTAssertEqual(try reopenedStore.summary().knowledgeEntryCount, 0)
+
+        try reopenedStore.rebuildKnowledgeBase()
+        XCTAssertEqual(try reopenedStore.pendingKnowledgeCount(model: "local-model"), 2)
+        XCTAssertTrue(try reopenedStore.distinctKnowledgeTypes().isEmpty)
+    }
+
+    func testKnowledgeIdentityMigrationMergesLegacyEntriesAcrossTypes() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let first = makeDocument(asset: "asset-1", position: 0, text: "First page.")
+        let second = makeDocument(asset: "asset-2", position: 1, text: "Second page.")
+        try store.upsert(first)
+        try store.upsert(second)
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "RF7", type: .person)
+        ], for: first.id, model: "local-model")
+
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+        defer { if let database { sqlite3_close(database) } }
+        let legacyRows = """
+            PRAGMA foreign_keys = OFF;
+            BEGIN;
+            DELETE FROM knowledge_citations;
+            UPDATE knowledge_entities SET id = 'person|rf7', title = 'R.F.7', type = 'person';
+            INSERT INTO knowledge_entities (id, title, type) VALUES ('thing|rf7', 'RF7', 'thing');
+            INSERT INTO knowledge_citations (entity_id, photo_id, types)
+                VALUES ('person|rf7', '\(first.id)', 'person');
+            INSERT INTO knowledge_citations (entity_id, photo_id, types)
+                VALUES ('thing|rf7', '\(second.id)', 'thing');
+            UPDATE metadata SET value = '1' WHERE key = 'knowledge_identity_version';
+            COMMIT;
+            """
+        XCTAssertEqual(sqlite3_exec(database, legacyRows, nil, nil, nil), SQLITE_OK)
+
+        let migratedStore = try OCRIndexStore(databaseURL: databaseURL)
+        let entries = try migratedStore.knowledgeEntries()
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries[0].title, "RF7")
+        XCTAssertEqual(Set(entries[0].types), Set([.person, .thing]))
+        XCTAssertEqual(Set(entries[0].citations.map(\.id)), Set([first.id, second.id]))
+        XCTAssertEqual(try migratedStore.distinctKnowledgeTypes(), ["person", "thing"])
+    }
+
+    func testKnowledgeCitationTypesMigrationPopulatesFilterValues() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let page = makeDocument(asset: "asset-1", position: 0, text: "London is named.")
+        try store.upsert(page)
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "London", type: .place, observedType: "location")
+        ], for: page.id, model: "local-model")
+
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+        defer { if let database { sqlite3_close(database) } }
+        let legacyCitationTypes = """
+            UPDATE knowledge_citations SET observed_types = '[]';
+            DELETE FROM metadata WHERE key = 'knowledge_citation_types_version';
+            """
+        XCTAssertEqual(sqlite3_exec(database, legacyCitationTypes, nil, nil, nil), SQLITE_OK)
+
+        let migratedStore = try OCRIndexStore(databaseURL: databaseURL)
+        let entry = try XCTUnwrap(migratedStore.knowledgeEntries().first)
+        XCTAssertEqual(entry.observedTypes, ["place"])
+        XCTAssertEqual(try migratedStore.distinctKnowledgeTypes(), ["location"])
     }
 
     func testSummaryQueueUsesMissingOrStaleSummariesWithoutPersistedJobs() throws {

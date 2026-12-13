@@ -78,6 +78,22 @@ final class OllamaModelTests: XCTestCase {
         )
     }
 
+    func testKnowledgeExtractionAcceptsModelEntityAliasesAndTypeVariants() throws {
+        let entities = try OllamaKnowledgeExtraction.parse("""
+        {"entities":[
+          {"name":"London","type":"location"},
+          {"title":"Official Secrets Acts","type":"legislation"},
+          {"name":"SD 0410","type":"identifier"},
+          {"name":"123,456","type":"thing"},
+          {"name":"1 2-3","type":"identifier"}
+        ]}
+        """)
+
+        XCTAssertEqual(entities.map(\.title), ["London", "Official Secrets Acts", "SD 0410"])
+        XCTAssertEqual(entities.map(\.type), [.place, .concept, .thing])
+        XCTAssertEqual(entities.map(\.observedType), ["location", "legislation", "identifier"])
+    }
+
     func testSuccessfulResponseDecodeErrorsAreNotRetried() {
         XCTAssertFalse(OllamaServiceError.invalidResponse("Malformed content").isRetryable)
         XCTAssertFalse(OllamaServiceError.httpFailure(statusCode: 400, message: "Bad request").isRetryable)

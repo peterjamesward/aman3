@@ -4,6 +4,7 @@ import SwiftUI
 private final class OverviewIndexModel: ObservableObject {
     @Published private(set) var summary: LibraryIndexSummary?
     @Published private(set) var errorMessage: String?
+    @Published private(set) var isRebuildingKnowledgeBase = false
 
     func refresh(model: String) async {
         do {
@@ -14,6 +15,21 @@ private final class OverviewIndexModel: ObservableObject {
         } catch {
             summary = nil
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func rebuildKnowledgeBase() async -> Bool {
+        isRebuildingKnowledgeBase = true
+        defer { isRebuildingKnowledgeBase = false }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try OCRIndexStore().rebuildKnowledgeBase()
+            }.value
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 }
@@ -68,16 +84,47 @@ struct OverviewView: View {
                         symbol: "photo"
                     )
                     MetricCard(
+                        title: "Knowledge entries",
+                        value: indexModel.summary?.knowledgeEntryCount.formatted() ?? "—",
+                        detail: "People, places, things, events, and concepts",
+                        symbol: "books.vertical",
+                        actionTitle: indexModel.isRebuildingKnowledgeBase ? "Rebuilding…" : "Rebuild",
+                        actionHelp: "Clear and re-extract all knowledge entries from the indexed pages.",
+                        actionDisabled: indexModel.isRebuildingKnowledgeBase
+                    ) {
+                        Task {
+                            await summaryQueue.stopAndWait()
+                            guard await indexModel.rebuildKnowledgeBase() else {
+                                summaryQueue.resume(
+                                    baseURL: ollamaURL,
+                                    model: ollamaSummarizationModel,
+                                    contextTokenLimit: ollamaContextTokenLimit,
+                                    outputTokenLimit: ollamaOutputTokenLimit,
+                                    forceRestart: true
+                                )
+                                return
+                            }
+                            NotificationCenter.default.post(name: .knowledgeBaseDidChange, object: nil)
+                            summaryQueue.resume(
+                                baseURL: ollamaURL,
+                                model: ollamaSummarizationModel,
+                                contextTokenLimit: ollamaContextTokenLimit,
+                                outputTokenLimit: ollamaOutputTokenLimit,
+                                forceRestart: true
+                            )
+                        }
+                    }
+                    MetricCard(
                         title: "Pages summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
                         detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
                         symbol: "text.alignleft",
                         actionTitle: summaryQueue.isRunning
-                            ? "Summarising…"
-                            : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start summarising",
+                            ? "Analyzing…"
+                            : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start analysis",
                         actionHelp: ollamaSummarizationModel.isEmpty
                             ? "Choose a model in Settings > Language models first."
-                            : "Process remaining pages with the selected Ollama model.",
+                            : "Summarize pages and extract knowledge entries with the selected Ollama model.",
                         actionDisabled: summaryQueue.isRunning || summaryQueue.remainingRequests == 0
                     ) {
                         if ollamaSummarizationModel.isEmpty {
@@ -102,7 +149,7 @@ struct OverviewView: View {
                 }
 
                 if let errorMessage = indexModel.errorMessage {
-                    Label("Could not load archive counts: \(errorMessage)", systemImage: "exclamationmark.triangle")
+                    Label("Could not update archive data: \(errorMessage)", systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -156,6 +203,11 @@ struct OverviewView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
+            Task {
+                await indexModel.refresh(model: ollamaSummarizationModel)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
             Task {
                 await indexModel.refresh(model: ollamaSummarizationModel)
             }
