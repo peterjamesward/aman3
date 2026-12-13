@@ -50,6 +50,7 @@ struct LibraryIndexSummary: Equatable, Sendable {
 final class OCRIndexStore {
     static let summaryPromptVersion = 2
     static let knowledgePromptVersion = 1
+    static let knowledgeFactsPromptVersion = 1
 
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
@@ -608,6 +609,48 @@ final class OCRIndexStore {
         }
     }
 
+    func cachedKnowledgeFacts(
+        for entityID: String,
+        sourceSignature: String,
+        model: String
+    ) throws -> String? {
+        let statement = try prepare("""
+            SELECT facts FROM knowledge_facts
+            WHERE entity_id = ?
+              AND source_signature = ?
+              AND model = ?
+              AND prompt_version = ?
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(entityID, to: statement, at: 1)
+        bind(sourceSignature, to: statement, at: 2)
+        bind(model, to: statement, at: 3)
+        sqlite3_bind_int64(statement, 4, Int64(Self.knowledgeFactsPromptVersion))
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return columnText(statement, 0)
+    }
+
+    func saveKnowledgeFacts(
+        _ facts: String,
+        for entityID: String,
+        sourceSignature: String,
+        model: String
+    ) throws {
+        let statement = try prepare("""
+            INSERT OR REPLACE INTO knowledge_facts (
+                entity_id, source_signature, model, prompt_version, facts, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(entityID, to: statement, at: 1)
+        bind(sourceSignature, to: statement, at: 2)
+        bind(model, to: statement, at: 3)
+        sqlite3_bind_int64(statement, 4, Int64(Self.knowledgeFactsPromptVersion))
+        bind(facts, to: statement, at: 5)
+        sqlite3_bind_double(statement, 6, Date().timeIntervalSince1970)
+        try stepDone(statement)
+    }
+
     func pendingSummaryCount(model: String?) throws -> Int {
         let pageStatement: OpaquePointer
         if let model {
@@ -952,6 +995,15 @@ final class OCRIndexStore {
             );
             CREATE TABLE IF NOT EXISTS knowledge_type_catalog (
                 type TEXT PRIMARY KEY
+            );
+            CREATE TABLE IF NOT EXISTS knowledge_facts (
+                entity_id TEXT NOT NULL REFERENCES knowledge_entities(id) ON DELETE CASCADE,
+                source_signature TEXT NOT NULL,
+                model TEXT NOT NULL,
+                prompt_version INTEGER NOT NULL,
+                facts TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                PRIMARY KEY(entity_id, source_signature, model, prompt_version)
             );
             """)
         try ensureColumn("summary_title", declaration: "TEXT")

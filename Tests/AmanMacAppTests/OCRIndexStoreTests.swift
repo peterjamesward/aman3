@@ -209,6 +209,50 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(try migratedStore.distinctKnowledgeTypes(), ["location"])
     }
 
+    func testKnowledgeFactsAreCachedByEntrySourceAndModel() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let page = makeDocument(asset: "asset-1", position: 0, text: "The item was used in 1943.")
+        try store.upsert(page)
+        try store.saveKnowledgeEntities([
+            OllamaKnowledgeEntity(title: "The Item", type: .thing)
+        ], for: page.id, model: "local-model")
+
+        try store.saveKnowledgeFacts(
+            "The item was used in 1943.",
+            for: "the item",
+            sourceSignature: "source-one",
+            model: "local-model"
+        )
+        XCTAssertEqual(
+            try store.cachedKnowledgeFacts(
+                for: "the item",
+                sourceSignature: "source-one",
+                model: "local-model"
+            ),
+            "The item was used in 1943."
+        )
+        XCTAssertNil(try store.cachedKnowledgeFacts(
+            for: "the item",
+            sourceSignature: "source-two",
+            model: "local-model"
+        ))
+        XCTAssertNil(try store.cachedKnowledgeFacts(
+            for: "the item",
+            sourceSignature: "source-one",
+            model: "another-model"
+        ))
+
+        try store.rebuildKnowledgeBase()
+        XCTAssertNil(try store.cachedKnowledgeFacts(
+            for: "the item",
+            sourceSignature: "source-one",
+            model: "local-model"
+        ))
+    }
+
     func testSummaryQueueUsesMissingOrStaleSummariesWithoutPersistedJobs() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")

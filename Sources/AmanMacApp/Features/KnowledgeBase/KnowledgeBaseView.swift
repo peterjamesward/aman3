@@ -25,10 +25,18 @@ private final class KnowledgeBaseViewModel: ObservableObject {
 }
 
 struct KnowledgeBaseView: View {
+    private enum DetailTab: String, CaseIterable, Identifiable {
+        case citations = "Citations & Image"
+        case facts = "Facts"
+
+        var id: String { rawValue }
+    }
+
     @StateObject private var model = KnowledgeBaseViewModel()
     @State private var selectedEntryID: String?
     @State private var selectedCitationID: String?
     @State private var selectedType = ""
+    @State private var selectedDetailTab = DetailTab.citations
 
     private var filteredEntries: [KnowledgeBaseEntry] {
         guard !selectedType.isEmpty else { return model.entries }
@@ -148,53 +156,217 @@ struct KnowledgeBaseView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
 
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(entry.citations) { page in
-                            Button {
-                                selectedCitationID = page.id
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(page.summaryTitle ?? "Page \(page.albumPosition + 1)")
-                                        .font(.subheadline.weight(.medium))
-                                        .lineLimit(1)
-                                    Text(page.hierarchy.joined(separator: " › "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                    Label(page.imageName, systemImage: "photo")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                .padding(10)
-                                .frame(width: 220, alignment: .leading)
-                                .background(
-                                    selectedCitationID == page.id ? Color.accentColor.opacity(0.12) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-                                .contentShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain)
-                        }
+                Picker("Knowledge details", selection: $selectedDetailTab) {
+                    ForEach(DetailTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 10)
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 10)
 
-                Divider()
-                if let page = selectedPage {
-                    PageDetailView(page: page, searchQuery: "")
-                } else {
-                    Text("Select a citation to view its scanned image.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                switch selectedDetailTab {
+                case .citations:
+                    citationsAndImage(for: entry)
+                case .facts:
+                    KnowledgeFactsPane(entry: entry)
                 }
             }
         } else {
             Text("Select an entry to view its citations.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func citationsAndImage(for entry: KnowledgeBaseEntry) -> some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(entry.citations) { page in
+                        Button {
+                            selectedCitationID = page.id
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(page.summaryTitle ?? "Page \(page.albumPosition + 1)")
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                                Text(page.hierarchy.joined(separator: " › "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Label(page.imageName, systemImage: "photo")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(10)
+                            .frame(width: 220, alignment: .leading)
+                            .background(
+                                selectedCitationID == page.id ? Color.accentColor.opacity(0.12) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 8)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 10)
+            }
+
+            Divider()
+            if let page = selectedPage {
+                PageDetailView(page: page, searchQuery: "")
+            } else {
+                Text("Select a citation to view its scanned image.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+@MainActor
+private final class KnowledgeFactsViewModel: ObservableObject {
+    @Published private(set) var facts: String?
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var isLoading = false
+
+    private var generation = 0
+
+    func load(
+        entry: KnowledgeBaseEntry,
+        sourceSignature: String,
+        baseURL: String,
+        model: String,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) async {
+        generation += 1
+        let currentGeneration = generation
+        isLoading = true
+        facts = nil
+        errorMessage = nil
+        defer {
+            if generation == currentGeneration {
+                isLoading = false
+            }
+        }
+
+        guard !model.isEmpty else {
+            errorMessage = "Choose a model in Settings > Language models to generate facts."
+            return
+        }
+
+        do {
+            let cachedFacts = try await Task.detached(priority: .utility) {
+                try OCRIndexStore().cachedKnowledgeFacts(
+                    for: entry.id,
+                    sourceSignature: sourceSignature,
+                    model: model
+                )
+            }.value
+            guard !Task.isCancelled, generation == currentGeneration else { return }
+            if let cachedFacts,
+               !cachedFacts.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                facts = cachedFacts
+                return
+            }
+
+            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+            guard !Task.isCancelled, generation == currentGeneration else { return }
+            guard connection.models.contains(where: { $0.name == model }) else {
+                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+            }
+            let generatedFacts = try await OllamaService.shared.generateKnowledgeFacts(
+                for: entry,
+                model: model,
+                baseURL: connection.baseURL,
+                contextTokenLimit: contextTokenLimit,
+                outputTokenLimit: outputTokenLimit
+            )
+            guard !Task.isCancelled, generation == currentGeneration else { return }
+            try await Task.detached(priority: .utility) {
+                try OCRIndexStore().saveKnowledgeFacts(
+                    generatedFacts,
+                    for: entry.id,
+                    sourceSignature: sourceSignature,
+                    model: model
+                )
+            }.value
+            facts = generatedFacts
+        } catch {
+            if !Task.isCancelled, generation == currentGeneration {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct KnowledgeFactsPane: View {
+    let entry: KnowledgeBaseEntry
+
+    @AppStorage("ollamaURL") private var ollamaURL = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedModel = OllamaModel.preferredSummarizationModelName
+    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
+    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
+    @StateObject private var model = KnowledgeFactsViewModel()
+    @State private var retryCount = 0
+
+    private var sourceSignature: String {
+        KnowledgeFactsSource.signature(for: entry)
+    }
+
+    private var requestID: String {
+        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(selectedModel)|\(retryCount)"
+    }
+
+    var body: some View {
+        Group {
+            if model.isLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Building facts from \(entry.citations.count.formatted()) cited pages…")
+                        .foregroundStyle(.secondary)
+                }
+            } else if let facts = model.facts {
+                ScrollView {
+                    Text(facts)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                }
+            } else if let errorMessage = model.errorMessage {
+                VStack(spacing: 12) {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    HStack {
+                        Button("Retry") {
+                            retryCount += 1
+                        }
+                        Button("Language Model Settings") {
+                            NotificationCenter.default.post(name: .showLanguageModelSettings, object: nil)
+                        }
+                    }
+                }
+                .padding(24)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: requestID) {
+            await model.load(
+                entry: entry,
+                sourceSignature: sourceSignature,
+                baseURL: ollamaURL,
+                model: selectedModel,
+                contextTokenLimit: contextTokenLimit,
+                outputTokenLimit: outputTokenLimit
+            )
         }
     }
 }

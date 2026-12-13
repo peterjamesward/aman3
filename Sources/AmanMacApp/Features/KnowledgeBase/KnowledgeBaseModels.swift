@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 enum KnowledgeEntityType: String, Codable, CaseIterable, Identifiable, Sendable {
     case person
@@ -111,6 +112,38 @@ struct KnowledgeBaseEntry: Identifiable, Sendable {
 
     var typeDescription: String {
         types.map(\.title).joined(separator: " or ")
+    }
+}
+
+enum KnowledgeFactsSource {
+    static func signature(for entry: KnowledgeBaseEntry) -> String {
+        let pages = entry.citations.sorted { $0.id < $1.id }.map { page in
+            [
+                page.id,
+                page.hierarchy.joined(separator: " › "),
+                page.summaryTitle ?? "",
+                page.text
+            ].joined(separator: "\n")
+        }
+        let source = ([entry.id, entry.title, entry.observedTypes.sorted().joined(separator: ",")] + pages)
+            .joined(separator: "\u{0}")
+        return SHA256.hash(data: Data(source.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
+    static func promptContent(for entry: KnowledgeBaseEntry) -> String {
+        entry.citations.sorted { $0.id < $1.id }.enumerated().map { index, page in
+            let title = page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+            let location = page.hierarchy.joined(separator: " › ")
+            return """
+            [Source \(index + 1): \(title)]
+            Archive location: \(location)
+            OCR text:
+            \(page.text)
+            """
+        }
+        .joined(separator: "\n\n")
     }
 }
 
