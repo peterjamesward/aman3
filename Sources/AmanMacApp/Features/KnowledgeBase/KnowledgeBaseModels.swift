@@ -77,9 +77,14 @@ enum KnowledgeEntityName {
         let digitsOnlyCandidate = title.unicodeScalars.filter {
             !CharacterSet.whitespacesAndNewlines.contains($0)
         }
+        var numericCandidate = digitsOnlyCandidate
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("+."),
+           numericCandidate.first == "+" {
+            numericCandidate.removeFirst()
+        }
         guard !title.isEmpty,
-              !digitsOnlyCandidate.isEmpty,
-              !digitsOnlyCandidate.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
+              !numericCandidate.isEmpty,
+              !numericCandidate.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
             return nil
         }
         let key = title.folding(

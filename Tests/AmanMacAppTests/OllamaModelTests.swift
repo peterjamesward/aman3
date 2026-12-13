@@ -85,7 +85,8 @@ final class OllamaModelTests: XCTestCase {
           {"title":"Official Secrets Acts","type":"legislation"},
           {"name":"SD 0410","type":"identifier"},
           {"name":"123,456","type":"thing"},
-          {"name":"1 2-3","type":"identifier"}
+          {"name":"1 2-3","type":"identifier"},
+          {"name":"+. 1 2-3","type":"identifier"}
         ]}
         """)
 
