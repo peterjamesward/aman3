@@ -312,8 +312,14 @@ private struct KnowledgeFactsPane: View {
     private var selectedModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
+    @AppStorage("searchCitationStyle")
+    private var selectedCitationStyleRawValue = OllamaQuestionAnswer.CitationStyle.albumTitle.rawValue
     @StateObject private var model = KnowledgeFactsViewModel()
     @State private var retryCount = 0
+
+    private var citationStyle: OllamaQuestionAnswer.CitationStyle {
+        OllamaQuestionAnswer.CitationStyle(rawValue: selectedCitationStyleRawValue) ?? .albumTitle
+    }
 
     private var sourceSignature: String {
         KnowledgeFactsSource.signature(for: entry)
@@ -333,10 +339,30 @@ private struct KnowledgeFactsPane: View {
                 }
             } else if let facts = model.facts {
                 ScrollView {
-                    Text(facts)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(facts)
+                            .foregroundStyle(.primary)
+                        if !entry.citations.isEmpty {
+                            Divider()
+                            Text("Sources")
+                                .font(.headline)
+                            ForEach(entry.citations) { page in
+                                let title = page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                                let citation = OllamaQuestionAnswer.CitedPage(page: page, title: title)
+                                Text(citation.formattedCitation(for: citationStyle))
+                                    .font(.callout)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(12)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.secondary.opacity(0.25))
                 }
             } else if let errorMessage = model.errorMessage {
                 VStack(spacing: 12) {

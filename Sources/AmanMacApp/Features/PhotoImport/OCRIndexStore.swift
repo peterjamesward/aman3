@@ -50,7 +50,7 @@ struct LibraryIndexSummary: Equatable, Sendable {
 final class OCRIndexStore {
     static let summaryPromptVersion = 2
     static let knowledgePromptVersion = 1
-    static let knowledgeFactsPromptVersion = 1
+    static let knowledgeFactsPromptVersion = 2
 
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
