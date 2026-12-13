@@ -976,6 +976,9 @@ actor OllamaService {
                     title exactly; when no title is supplied, derive a concise title from the OCR text. Include \
                     each cited source in cited_pages with its result_number and page_title, using supplied result \
                     numbers only. Include only sources that support the answer, and do not invent citations.
+                    Format the answer field as readable Markdown only. Use blank lines between paragraphs and \
+                    around lists, and preserve meaningful line breaks. Keep cited_pages as plain JSON data, not \
+                    Markdown.
                     \(styleInstructions.isEmpty ? "" : """
 
                     Apply these drafting style instructions to the answer field:

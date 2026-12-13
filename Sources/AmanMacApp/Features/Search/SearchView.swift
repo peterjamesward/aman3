@@ -199,7 +199,13 @@ struct SearchView: View {
                             Text("Your answer will appear here.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text(model.answer)
+                            Group {
+                                if let markdownAnswer = try? AttributedString(markdown: model.answer) {
+                                    Text(markdownAnswer)
+                                } else {
+                                    Text(model.answer)
+                                }
+                            }
                                 .foregroundStyle(.primary)
                             if !model.citedPages.isEmpty {
                                 Divider()
