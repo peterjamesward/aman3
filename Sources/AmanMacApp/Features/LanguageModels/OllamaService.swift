@@ -10,7 +10,7 @@ enum OllamaTokenLimit {
 
 enum OllamaAnswerLimit {
     static let maxWords = 100
-    static let maxOutputTokens = 512
+    static let maxOutputTokens = 2 * 1_024
 
     static func apply(to answer: String) -> String {
         answer.split(whereSeparator: \.isWhitespace)
