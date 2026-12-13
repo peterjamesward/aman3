@@ -9,8 +9,6 @@ struct SearchView: View {
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
-    @AppStorage("searchCitationStyle") private var selectedCitationStyleRawValue =
-        OllamaQuestionAnswer.CitationStyle.albumTitle.rawValue
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -157,17 +155,6 @@ struct SearchView: View {
                     .accessibilityLabel("Drafting style")
                     .help("Choose the drafting style for the answer")
 
-                    Picker("Citation style", selection: citationStyleSelection) {
-                        ForEach(OllamaQuestionAnswer.CitationStyle.allCases) { style in
-                            Text(style.title)
-                                .tag(style)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: 220, alignment: .leading)
-                    .accessibilityLabel("Citation style")
-                    .help("Choose how cited sources are formatted")
-
                     Spacer(minLength: 0)
 
                     Button {
@@ -190,43 +177,43 @@ struct SearchView: View {
                     )
                 }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let errorMessage = model.askErrorMessage {
-                            Text(errorMessage)
-                                .foregroundStyle(.red)
-                        } else if model.answer.isEmpty {
-                            Text("Your answer will appear here.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Group {
-                                if let markdownAnswer = try? AttributedString(markdown: model.answer) {
-                                    Text(markdownAnswer)
-                                } else {
-                                    Text(model.answer)
-                                }
-                            }
-                                .foregroundStyle(.primary)
-                            if !model.citedPages.isEmpty {
-                                Divider()
-                                Text("Sources")
-                                    .font(.headline)
-                                ForEach(model.citedPages) { citation in
-                                    Text(citation.formattedCitation(for: citationStyleSelection.wrappedValue))
-                                        .font(.callout)
-                                }
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let errorMessage = model.askErrorMessage {
+                                Text(errorMessage)
+                                    .foregroundStyle(.red)
+                            } else if model.answer.isEmpty {
+                                Text("Your answer will appear here.")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                MarkdownAnswerView(markdown: model.answer)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(12)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(12)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color.secondary.opacity(0.25))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(Color.secondary.opacity(0.25))
+                    }
+
+                    if !model.answer.isEmpty && !model.citedPages.isEmpty {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Sources")
+                                .font(.headline)
+                            CitationCarousel(
+                                citations: model.citedPages,
+                                selectedCitationID: model.selectedResultID,
+                                onSelect: { model.selectedResultID = $0 }
+                            )
+                        }
+                        .padding(.top, 10)
+                    }
                 }
             }
             .padding(20)
@@ -244,15 +231,6 @@ struct SearchView: View {
                 return defaultDraftingStyle?.id.uuidString ?? ""
             },
             set: { selectedDraftingStyleID = $0 }
-        )
-    }
-
-    private var citationStyleSelection: Binding<OllamaQuestionAnswer.CitationStyle> {
-        Binding(
-            get: {
-                OllamaQuestionAnswer.CitationStyle(rawValue: selectedCitationStyleRawValue) ?? .albumTitle
-            },
-            set: { selectedCitationStyleRawValue = $0.rawValue }
         )
     }
 

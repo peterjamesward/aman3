@@ -181,39 +181,16 @@ struct KnowledgeBaseView: View {
 
     private func citationsAndImage(for entry: KnowledgeBaseEntry) -> some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(entry.citations) { page in
-                        Button {
-                            selectedCitationID = page.id
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(page.summaryTitle ?? "Page \(page.albumPosition + 1)")
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
-                                Text(page.hierarchy.joined(separator: " › "))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Label(page.imageName, systemImage: "photo")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .padding(10)
-                            .frame(width: 220, alignment: .leading)
-                            .background(
-                                selectedCitationID == page.id ? Color.accentColor.opacity(0.12) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 8)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 10)
-            }
+            CitationCarousel(
+                citations: entry.citations.map { page in
+                    OllamaQuestionAnswer.CitedPage(
+                        page: page,
+                        title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                    )
+                },
+                selectedCitationID: selectedCitationID,
+                onSelect: { selectedCitationID = $0 }
+            )
 
             Divider()
             if let page = selectedPage {
@@ -312,14 +289,9 @@ private struct KnowledgeFactsPane: View {
     private var selectedModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
-    @AppStorage("searchCitationStyle")
-    private var selectedCitationStyleRawValue = OllamaQuestionAnswer.CitationStyle.albumTitle.rawValue
     @StateObject private var model = KnowledgeFactsViewModel()
     @State private var retryCount = 0
-
-    private var citationStyle: OllamaQuestionAnswer.CitationStyle {
-        OllamaQuestionAnswer.CitationStyle(rawValue: selectedCitationStyleRawValue) ?? .albumTitle
-    }
+    @State private var selectedCitationID: String?
 
     private var sourceSignature: String {
         KnowledgeFactsSource.signature(for: entry)
@@ -338,27 +310,34 @@ private struct KnowledgeFactsPane: View {
                         .foregroundStyle(.secondary)
                 }
             } else if let facts = model.facts {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(facts)
-                            .foregroundStyle(.primary)
-                        if !entry.citations.isEmpty {
-                            Divider()
+                VStack(spacing: 0) {
+                    ScrollView {
+                        MarkdownAnswerView(markdown: facts)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(12)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if !entry.citations.isEmpty {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Sources")
                                 .font(.headline)
-                            ForEach(entry.citations) { page in
-                                let title = page.summaryTitle ?? "Page \(page.albumPosition + 1)"
-                                let citation = OllamaQuestionAnswer.CitedPage(page: page, title: title)
-                                Text(citation.formattedCitation(for: citationStyle))
-                                    .font(.callout)
-                            }
+                            CitationCarousel(
+                                citations: entry.citations.map { page in
+                                    OllamaQuestionAnswer.CitedPage(
+                                        page: page,
+                                        title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                                    )
+                                },
+                                selectedCitationID: selectedCitationID,
+                                onSelect: { selectedCitationID = $0 }
+                            )
                         }
+                        .padding(.top, 10)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(12)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.background, in: RoundedRectangle(cornerRadius: 8))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)

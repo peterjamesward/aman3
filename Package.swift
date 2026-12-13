@@ -7,8 +7,16 @@ let package = Package(
     products: [
         .executable(name: "AmanMacApp", targets: ["AmanMacApp"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1")
+    ],
     targets: [
-        .executableTarget(name: "AmanMacApp"),
+        .executableTarget(
+            name: "AmanMacApp",
+            dependencies: [
+                .product(name: "MarkdownUI", package: "swift-markdown-ui")
+            ]
+        ),
         .testTarget(name: "AmanMacAppTests", dependencies: ["AmanMacApp"])
     ]
 )

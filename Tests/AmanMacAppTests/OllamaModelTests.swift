@@ -101,12 +101,18 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertTrue(OllamaServiceError.httpFailure(statusCode: 503, message: "Unavailable").isRetryable)
     }
 
-    func testAskAnswerIsLimitedTo100Words() {
-        let response = (1...105).map { "word\($0)" }.joined(separator: " ")
+    func testAskAnswerIsLimitedTo300Words() {
+        let response = (1...305).map { "word\($0)" }.joined(separator: " ")
         let limited = OllamaAnswerLimit.apply(to: response)
 
-        XCTAssertEqual(limited.split(whereSeparator: \.isWhitespace).count, 100)
-        XCTAssertEqual(limited, (1...100).map { "word\($0)" }.joined(separator: " "))
+        XCTAssertEqual(limited.split(whereSeparator: \.isWhitespace).count, 300)
+        XCTAssertEqual(limited, (1...300).map { "word\($0)" }.joined(separator: " "))
+    }
+
+    func testAskAnswerLimitPreservesMarkdownListFormatting() {
+        let answer = "Key points:\n\n- First point\n\n- Second point"
+
+        XCTAssertEqual(OllamaAnswerLimit.apply(to: answer), answer)
     }
 
     func testQuestionAnswerResolvesUniqueValidCitations() throws {

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppShellView: View {
     @State private var selection: AppSection? = .overview
+    @State private var visitedSections: Set<AppSection> = [.overview]
     @State private var isSidebarVisible = true
     @State private var browseSearchQuery = ""
     @State private var browseSearchRequestID = 0
@@ -94,25 +95,42 @@ struct AppShellView: View {
 
                     Divider()
 
-                    Group {
-                        switch selection ?? .overview {
-                        case .overview:
+                    ZStack {
+                        if visitedSections.contains(.overview) {
                             OverviewView(compactLayout: isCompactLayout)
                                 .environmentObject(summaryQueue)
-                        case .browse:
+                                .opacity(selection == .overview ? 1 : 0)
+                                .allowsHitTesting(selection == .overview)
+                                .accessibilityHidden(selection != .overview)
+                        }
+
+                        if visitedSections.contains(.browse) {
                             BrowseView(
                                 searchQuery: $browseSearchQuery,
                                 searchRequestID: $browseSearchRequestID,
                                 searchTermMode: $searchTermMode
                             )
-                        case .search:
+                            .opacity(selection == .browse ? 1 : 0)
+                            .allowsHitTesting(selection == .browse)
+                            .accessibilityHidden(selection != .browse)
+                        }
+
+                        if visitedSections.contains(.search) {
                             SearchView(
                                 searchQuery: $searchQuery,
                                 searchRequestID: $searchRequestID,
                                 searchTermMode: $searchTermMode
                             )
-                        case .knowledgeBase:
+                            .opacity(selection == .search ? 1 : 0)
+                            .allowsHitTesting(selection == .search)
+                            .accessibilityHidden(selection != .search)
+                        }
+
+                        if visitedSections.contains(.knowledgeBase) {
                             KnowledgeBaseView()
+                                .opacity(selection == .knowledgeBase ? 1 : 0)
+                                .allowsHitTesting(selection == .knowledgeBase)
+                                .accessibilityHidden(selection != .knowledgeBase)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -127,6 +145,11 @@ struct AppShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
+        }
+        .onChange(of: selection) { section in
+            if let section {
+                visitedSections.insert(section)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             resumeSummaryQueue()
