@@ -5,8 +5,18 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 swift build --package-path "$ROOT_DIR" -c release
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" -c release --show-bin-path)"
 APP_DIR="$ROOT_DIR/.build/AmanMacApp.app"
+ICONSET_DIR="$ROOT_DIR/.build/AmanAppIcon.iconset"
+ICON_SOURCE="$ROOT_DIR/Resources/AmanAppIcon.png"
 
-mkdir -p "$APP_DIR/Contents/MacOS"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$ICONSET_DIR"
 cp "$BIN_DIR/AmanMacApp" "$APP_DIR/Contents/MacOS/AmanMacApp"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+
+for size in 16 32 128 256 512; do
+    retina_size=$((size * 2))
+    sips -z "$size" "$size" "$ICON_SOURCE" --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null
+    sips -z "$retina_size" "$retina_size" "$ICON_SOURCE" --out "$ICONSET_DIR/icon_${size}x${size}@2x.png" >/dev/null
+done
+
+iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/Aman.icns"
 open "$APP_DIR"

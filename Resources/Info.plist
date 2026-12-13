@@ -6,6 +6,8 @@
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>AmanMacApp</string>
+    <key>CFBundleIconFile</key>
+    <string>Aman</string>
     <key>CFBundleIdentifier</key>
     <string>com.example.amanmacapp</string>
     <key>CFBundleInfoDictionaryVersion</key>
