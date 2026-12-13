@@ -7,6 +7,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case draftingStyles
     case storage
     case languageModels
+    case diagrams
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .draftingStyles: "Drafting styles"
         case .storage: "Storage"
         case .languageModels: "Language models"
+        case .diagrams: "Diagrams"
         }
     }
 
@@ -29,6 +31,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .draftingStyles: "text.alignleft"
         case .storage: "externaldrive"
         case .languageModels: "cpu"
+        case .diagrams: "arrow.triangle.branch"
         }
     }
 }
@@ -187,6 +190,8 @@ struct SettingsView: View {
             .padding(24)
         case .languageModels:
             LanguageModelsSettingsView()
+        case .diagrams:
+            DiagramsSettingsView()
         }
     }
 
