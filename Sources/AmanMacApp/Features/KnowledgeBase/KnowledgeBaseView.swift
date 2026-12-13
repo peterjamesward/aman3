@@ -25,6 +25,9 @@ private final class KnowledgeBaseViewModel: ObservableObject {
 }
 
 struct KnowledgeBaseView: View {
+    @Binding var searchQuery: String
+    @Binding var searchRequestID: Int
+
     private enum DetailTab: String, CaseIterable, Identifiable {
         case citations = "Citations & Image"
         case facts = "Facts"
@@ -37,10 +40,18 @@ struct KnowledgeBaseView: View {
     @State private var selectedCitationID: String?
     @State private var selectedType = ""
     @State private var selectedDetailTab = DetailTab.citations
+    @State private var pendingSearchResultID: String?
+    @State private var didSearchAllTypesWithoutMatch = false
 
-    private var filteredEntries: [KnowledgeBaseEntry] {
+    private var categoryEntries: [KnowledgeBaseEntry] {
         guard !selectedType.isEmpty else { return model.entries }
         return model.entries.filter { $0.observedTypes.contains(selectedType) }
+    }
+
+    private var filteredEntries: [KnowledgeBaseEntry] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return categoryEntries }
+        return categoryEntries.filter { matches($0, query: query) }
     }
 
     private var selectedEntry: KnowledgeBaseEntry? {
@@ -86,7 +97,19 @@ struct KnowledgeBaseView: View {
             Task { await refresh() }
         }
         .onChange(of: selectedType) { _ in
-            selectedEntryID = filteredEntries.first?.id
+            if let pendingSearchResultID,
+               filteredEntries.contains(where: { $0.id == pendingSearchResultID }) {
+                selectedEntryID = pendingSearchResultID
+                self.pendingSearchResultID = nil
+            } else if !filteredEntries.contains(where: { $0.id == selectedEntryID }) {
+                selectedEntryID = filteredEntries.first?.id
+            }
+        }
+        .onChange(of: searchQuery) { _ in
+            didSearchAllTypesWithoutMatch = false
+        }
+        .onChange(of: searchRequestID) { _ in
+            selectSearchResultAcrossTypes()
         }
         .onChange(of: selectedEntryID) { _ in
             selectedCitationID = selectedEntry?.citations.first?.id
@@ -108,7 +131,7 @@ struct KnowledgeBaseView: View {
             Divider()
 
             if filteredEntries.isEmpty {
-                Text("No entries match this type.")
+                Text(emptySearchMessage)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,6 +155,58 @@ struct KnowledgeBaseView: View {
                 }
                 .listStyle(.sidebar)
             }
+        }
+    }
+
+    private var emptySearchMessage: String {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            return "No entries match this type."
+        }
+        if didSearchAllTypesWithoutMatch {
+            return "No entries match this search across types."
+        }
+        return selectedType.isEmpty
+            ? "No matching entries."
+            : "No matches in this type. Press Return to search all types."
+    }
+
+    private func matches(_ entry: KnowledgeBaseEntry, query: String) -> Bool {
+        entry.title.localizedCaseInsensitiveContains(query)
+            || entry.typeDescription.localizedCaseInsensitiveContains(query)
+            || entry.observedTypes.contains { $0.localizedCaseInsensitiveContains(query) }
+            || entry.citations.contains { page in
+                page.summaryTitle?.localizedCaseInsensitiveContains(query) == true
+                    || page.hierarchy.contains { $0.localizedCaseInsensitiveContains(query) }
+            }
+    }
+
+    private func selectSearchResultAcrossTypes() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+
+        let matchingEntries = model.entries.filter { matches($0, query: query) }
+        let result = matchingEntries.first(where: {
+            !selectedType.isEmpty && $0.observedTypes.contains(selectedType)
+        }) ?? matchingEntries.first
+        guard let result else {
+            didSearchAllTypesWithoutMatch = true
+            return
+        }
+
+        didSearchAllTypesWithoutMatch = false
+        let resultType = result.observedTypes.first(where: { $0 == selectedType })
+            ?? result.observedTypes.first
+        if let resultType {
+            if resultType == selectedType {
+                selectedEntryID = result.id
+            } else {
+                pendingSearchResultID = result.id
+                selectedType = resultType
+            }
+        } else {
+            selectedType = ""
+            selectedEntryID = result.id
         }
     }
 

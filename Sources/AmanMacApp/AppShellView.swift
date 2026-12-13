@@ -9,6 +9,8 @@ struct AppShellView: View {
     @State private var browseSearchRequestID = 0
     @State private var searchQuery = ""
     @State private var searchRequestID = 0
+    @State private var knowledgeBaseSearchQuery = ""
+    @State private var knowledgeBaseSearchRequestID = 0
     @State private var searchTermMode: SearchTermMode = .all
     @State private var didCheckOllamaAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
@@ -80,6 +82,13 @@ struct AppShellView: View {
                         } else if selection == .search {
                             SearchTermPicker(selection: $searchTermMode)
                             SearchBar(query: $searchQuery, onSubmit: performSearch)
+                        } else if selection == .knowledgeBase {
+                            SearchBar(
+                                query: $knowledgeBaseSearchQuery,
+                                onSubmit: performKnowledgeBaseSearch,
+                                placeholder: "Search knowledge base",
+                                searchHelp: "Search all knowledge types"
+                            )
                         }
 
                         Button {
@@ -127,7 +136,10 @@ struct AppShellView: View {
                         }
 
                         if visitedSections.contains(.knowledgeBase) {
-                            KnowledgeBaseView()
+                            KnowledgeBaseView(
+                                searchQuery: $knowledgeBaseSearchQuery,
+                                searchRequestID: $knowledgeBaseSearchRequestID
+                            )
                                 .opacity(selection == .knowledgeBase ? 1 : 0)
                                 .allowsHitTesting(selection == .knowledgeBase)
                                 .accessibilityHidden(selection != .knowledgeBase)
@@ -240,6 +252,10 @@ struct AppShellView: View {
         searchRequestID += 1
     }
 
+    private func performKnowledgeBaseSearch() {
+        knowledgeBaseSearchRequestID += 1
+    }
+
     private func openSettingsWindow() {
         if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
@@ -256,13 +272,15 @@ struct AppShellView: View {
 private struct SearchBar: View {
     @Binding var query: String
     let onSubmit: () -> Void
+    var placeholder = "Search pages"
+    var searchHelp = "Search matching pages"
 
     var body: some View {
         HStack(spacing: 6) {
-            TextField("Search pages", text: $query)
+            TextField(placeholder, text: $query)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 250)
-                .accessibilityLabel("Search pages")
+                .accessibilityLabel(placeholder)
                 .onSubmit(onSubmit)
             if !query.isEmpty {
                 Button {
@@ -279,8 +297,8 @@ private struct SearchBar: View {
             }
             .buttonStyle(.plain)
             .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Search matching pages")
-            .accessibilityLabel("Search matching pages")
+            .help(searchHelp)
+            .accessibilityLabel(searchHelp)
         }
         .accessibilityElement(children: .contain)
     }
