@@ -71,6 +71,31 @@ final class ProductRepositoryTests: XCTestCase {
         ))
     }
 
+    func testOneCardCanAppearTwiceWithIndependentRenderingHints() throws {
+        let occurrence = ProductContentCard(
+            card: makeCard(id: "reused", title: "Shared"),
+            notes: "Keep these notes",
+            renderingHint: .quote
+        )
+        var product = Product(name: "Repeated card", contentCards: [occurrence])
+
+        XCTAssertTrue(product.duplicateCard(occurrence.id))
+
+        var occurrences = product.chapters[0].sections[0].contentCards
+        XCTAssertEqual(occurrences.count, 2)
+        XCTAssertEqual(occurrences[0].card.id, occurrences[1].card.id)
+        XCTAssertNotEqual(occurrences[0].id, occurrences[1].id)
+        XCTAssertEqual(occurrences[1].notes, "Keep these notes")
+        XCTAssertEqual(occurrences[1].renderingHint, .quote)
+
+        occurrences[0].renderingHint = .quote
+        occurrences[1].renderingHint = .code
+        product.chapters[0].sections[0].contentCards = occurrences
+
+        XCTAssertTrue(product.consolidatedMarkdown.contains("> Content reused"))
+        XCTAssertTrue(product.consolidatedMarkdown.contains("```\nContent reused\n```"))
+    }
+
     func testLegacyFlatProductDecodesIntoDefaultHierarchy() throws {
         let first = ProductContentCard(card: makeCard(id: "legacy", title: "Legacy card"))
         let productID = UUID()

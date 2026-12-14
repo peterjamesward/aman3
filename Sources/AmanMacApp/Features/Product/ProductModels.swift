@@ -16,6 +16,14 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
             }
         }
 
+        var symbolName: String {
+            switch self {
+            case .normal: "text.alignleft"
+            case .code: "chevron.left.forwardslash.chevron.right"
+            case .quote: "text.quote"
+            }
+        }
+
         func render(_ content: String) -> String {
             guard !content.isEmpty else { return "" }
             switch self {
@@ -335,6 +343,20 @@ struct Product: Codable, Equatable, Identifiable {
         guard let updatedDestination = locateSection(sectionID) else { return false }
         chapters[updatedDestination.chapter].sections[updatedDestination.section].contentCards
             .append(movedCard)
+        return true
+    }
+
+    @discardableResult
+    mutating func duplicateCard(_ cardID: UUID) -> Bool {
+        guard let location = locateCard(cardID) else { return false }
+        let original = chapters[location.chapter].sections[location.section].contentCards[location.card]
+        let duplicate = ProductContentCard(
+            card: original.card,
+            notes: original.notes,
+            renderingHint: original.renderingHint
+        )
+        chapters[location.chapter].sections[location.section].contentCards
+            .insert(duplicate, at: location.card + 1)
         return true
     }
 

@@ -171,6 +171,12 @@ private final class ProductEditorModel: ObservableObject {
         chapters = product.chapters
     }
 
+    func duplicateCard(id: UUID) {
+        var product = currentProduct
+        guard product.duplicateCard(id) else { return }
+        chapters = product.chapters
+    }
+
     func removeCard(id: UUID) {
         for chapterIndex in chapters.indices {
             for sectionIndex in chapters[chapterIndex].sections.indices {
@@ -633,6 +639,9 @@ struct ProductView: View {
                                                         renderingHint: productCard.renderingHint,
                                                         updateRenderingHint: {
                                                             model.updateRenderingHint($0, for: productCard.id)
+                                                        },
+                                                        duplicate: {
+                                                            model.duplicateCard(id: productCard.id)
                                                         },
                                                         move: { model.moveCard(id: productCard.id, by: $0) },
                                                         moveToSection: {
@@ -1211,6 +1220,7 @@ private struct ProductCardRow: View {
     let moveDestinations: [ProductSectionDestination]
     let renderingHint: ProductContentCard.RenderingHint
     let updateRenderingHint: (ProductContentCard.RenderingHint) -> Void
+    let duplicate: () -> Void
     let move: (Int) -> Void
     let moveToSection: (UUID) -> Void
     let remove: () -> Void
@@ -1222,21 +1232,6 @@ private struct ProductCardRow: View {
                     Text(productCard.card.title)
                         .font(.headline)
                         .lineLimit(2)
-                    Spacer(minLength: 4)
-                    Picker(
-                        "Rendering style",
-                        selection: Binding(
-                            get: { renderingHint },
-                            set: updateRenderingHint
-                        )
-                    ) {
-                        ForEach(ProductContentCard.RenderingHint.allCases) { hint in
-                            Text(hint.title).tag(hint)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .accessibilityLabel("Rendering style")
                 }
                 if !productCard.card.context.isEmpty {
                     Text(productCard.card.context)
@@ -1259,45 +1254,71 @@ private struct ProductCardRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: compactLayout ? 2 : 5) {
-                Button {
-                    move(-1)
-                } label: {
-                    Image(systemName: "arrow.up")
-                }
-                .disabled(index == 0)
-                .help("Move card up")
-                .accessibilityLabel("Move card up")
-
-                Button {
-                    move(1)
-                } label: {
-                    Image(systemName: "arrow.down")
-                }
-                .disabled(index == count - 1)
-                .help("Move card down")
-                .accessibilityLabel("Move card down")
-
-                if !moveDestinations.isEmpty {
-                    Menu {
-                        ForEach(moveDestinations) { destination in
-                            Button(destination.title) {
-                                moveToSection(destination.id)
-                            }
-                        }
+            VStack {
+                VStack(spacing: compactLayout ? 2 : 5) {
+                    Button {
+                        move(-1)
                     } label: {
-                        Image(systemName: "arrowshape.turn.up.right")
+                        Image(systemName: "arrow.up")
                     }
-                    .help("Move card to another section")
-                    .accessibilityLabel("Move card to another section")
-                }
+                    .disabled(index == 0)
+                    .help("Move card up")
+                    .accessibilityLabel("Move card up")
 
-                Button(action: remove) {
-                    Image(systemName: "xmark")
+                    Button {
+                        move(1)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                    }
+                    .disabled(index == count - 1)
+                    .help("Move card down")
+                    .accessibilityLabel("Move card down")
+
+                    if !moveDestinations.isEmpty {
+                        Menu {
+                            ForEach(moveDestinations) { destination in
+                                Button(destination.title) {
+                                    moveToSection(destination.id)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "arrowshape.turn.up.right")
+                        }
+                        .help("Move card to another section")
+                        .accessibilityLabel("Move card to another section")
+                    }
+
+                    Button(action: duplicate) {
+                        Image(systemName: "plus.square.on.square")
+                    }
+                    .help("Duplicate this card in the product")
+                    .accessibilityLabel("Duplicate this card in the product")
+
+                    Button(action: remove) {
+                        Image(systemName: "xmark")
+                    }
+                    .help("Remove card from product")
+                    .accessibilityLabel("Remove card from product")
                 }
-                .help("Remove card from product")
-                .accessibilityLabel("Remove card from product")
+                Spacer(minLength: 4)
+                Menu {
+                    ForEach(ProductContentCard.RenderingHint.allCases) { hint in
+                        Button {
+                            updateRenderingHint(hint)
+                        } label: {
+                            Label(hint.title, systemImage: hint.symbolName)
+                        }
+                    }
+                } label: {
+                    Image(systemName: renderingHint.symbolName)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .menuStyle(.borderlessButton)
+                .help("Rendering style: \(renderingHint.title)")
+                .accessibilityLabel("Rendering style: \(renderingHint.title)")
             }
+            .frame(maxHeight: .infinity)
             .buttonStyle(.borderless)
         }
         .padding(compactLayout ? 7 : 10)
