@@ -149,6 +149,102 @@ struct ProductChapter: Codable, Equatable, Identifiable {
     }
 }
 
+enum ProductCitationLocality: String, CaseIterable, Identifiable, Hashable {
+    case block
+    case section
+    case chapter
+    case end
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .block: "Block (Card)"
+        case .section: "Section"
+        case .chapter: "Chapter"
+        case .end: "End"
+        }
+    }
+}
+
+enum ProductCitationDetailLevel: String, CaseIterable, Identifiable, Hashable {
+    case albumTitle
+    case documentAndAlbum
+    case documentAuthorAndAlbum
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .albumTitle: "Album title only"
+        case .documentAndAlbum: "Document title and album"
+        case .documentAuthorAndAlbum: "Document title, author if known, album"
+        }
+    }
+
+    fileprivate func citationText(for citation: ContentCard.Citation) -> String {
+        let album = citation.albumTitle?.nonEmptyCitationValue
+            ?? citation.location.split(separator: "›").last.flatMap {
+                String($0).nonEmptyCitationValue
+            }
+            ?? "Unknown album"
+        let title = citation.title.citationValue
+        let author = citation.author?.nonEmptyCitationValue
+        switch self {
+        case .albumTitle:
+            return album
+        case .documentAndAlbum:
+            return "\(title) — \(album)"
+        case .documentAuthorAndAlbum:
+            if let author {
+                return "\(title), \(author) — \(album)"
+            }
+            return "\(title) — \(album)"
+        }
+    }
+}
+
+private extension String {
+    var nonEmptyCitationValue: String? {
+        let value = trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    var citationValue: String {
+        nonEmptyCitationValue ?? "Untitled"
+    }
+}
+
+private struct ProductCitationFootnotes {
+    private(set) var definitions: [String: [String]] = [:]
+    private var ids: [String: [String: String]] = [:]
+    private var nextNumber = 1
+
+    mutating func references(
+        for citations: [ContentCard.Citation],
+        detailLevel: ProductCitationDetailLevel,
+        scope: String
+    ) -> [String] {
+        var seen = Set<String>()
+        var references: [String] = []
+        for citation in citations {
+            let text = detailLevel.citationText(for: citation)
+            let key = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard seen.insert(key).inserted else { continue }
+            if let id = ids[scope]?[key] {
+                references.append("[^\(id)]")
+            } else {
+                let id = "citation-\(nextNumber)"
+                nextNumber += 1
+                ids[scope, default: [:]][key] = id
+                definitions[scope, default: []].append("[^\(id)]: \(text)")
+                references.append("[^\(id)]")
+            }
+        }
+        return references
+    }
+}
+
 struct Product: Codable, Equatable, Identifiable {
     let id: UUID
     var name: String
@@ -190,28 +286,99 @@ struct Product: Codable, Equatable, Identifiable {
     }
 
     var consolidatedMarkdown: String {
+        consolidatedMarkdown(citationLocality: .block, citationDetailLevel: .albumTitle)
+    }
+
+    func consolidatedMarkdown(
+        citationLocality: ProductCitationLocality,
+        citationDetailLevel: ProductCitationDetailLevel
+    ) -> String {
         var blocks: [String] = []
+        var footnotes = ProductCitationFootnotes()
+        var endScope: String?
         for chapter in chapters {
             guard chapter.sections.contains(where: { !$0.contentCards.isEmpty }) else { continue }
+            let chapterScope = "chapter:\(chapter.id.uuidString)"
+            var chapterBlocks: [String] = []
             if usesChapters {
-                appendHeading(chapter.title, level: 1, to: &blocks)
-                appendAbstract(chapter.abstract, to: &blocks)
+                appendHeading(chapter.title, level: 1, to: &chapterBlocks)
+                appendAbstract(chapter.abstract, to: &chapterBlocks)
             }
             for section in chapter.sections {
                 guard !section.contentCards.isEmpty else { continue }
+                let sectionScope = "section:\(section.id.uuidString)"
+                var sectionBlocks: [String] = []
                 if usesSections {
-                    appendHeading(section.title, level: usesChapters ? 2 : 1, to: &blocks)
-                    appendAbstract(section.abstract, to: &blocks)
+                    appendHeading(section.title, level: usesChapters ? 2 : 1, to: &sectionBlocks)
+                    appendAbstract(section.abstract, to: &sectionBlocks)
                 }
                 for productCard in section.contentCards {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
-                    appendHeading(productCard.card.title, level: cardHeadingLevel, to: &blocks)
-                    appendContext(productCard.card.context, to: &blocks)
-                    appendAbstract(productCard.renderedMarkdown, to: &blocks)
+                    var cardBlocks: [String] = []
+                    appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    appendContext(productCard.card.context, to: &cardBlocks)
+                    appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
+                    if citationLocality == .block {
+                        let citations = uniqueCitationTexts(
+                            productCard.card.citations,
+                            detailLevel: citationDetailLevel
+                        )
+                        if !citations.isEmpty {
+                            cardBlocks.append("**Citations**\n\n" + citations.map { "- \($0)" }.joined(separator: "\n"))
+                        }
+                    } else {
+                        let scope: String
+                        switch citationLocality {
+                        case .block:
+                            scope = ""
+                        case .section:
+                            scope = sectionScope
+                        case .chapter:
+                            scope = chapterScope
+                        case .end:
+                            scope = "end"
+                        }
+                        let references = footnotes.references(
+                            for: productCard.card.citations,
+                            detailLevel: citationDetailLevel,
+                            scope: scope
+                        )
+                        if !references.isEmpty {
+                            cardBlocks.append(references.joined(separator: " "))
+                        }
+                        if citationLocality == .end {
+                            endScope = scope
+                        }
+                    }
+                    sectionBlocks.append(contentsOf: cardBlocks)
                 }
+                if citationLocality == .section {
+                    sectionBlocks.append(contentsOf: footnotes.definitions[sectionScope] ?? [])
+                }
+                chapterBlocks.append(contentsOf: sectionBlocks)
             }
+            if citationLocality == .chapter {
+                chapterBlocks.append(contentsOf: footnotes.definitions[chapterScope] ?? [])
+            }
+            blocks.append(contentsOf: chapterBlocks)
+        }
+        if citationLocality == .end, let endScope {
+            blocks.append(contentsOf: footnotes.definitions[endScope] ?? [])
         }
         return blocks.joined(separator: "\n\n")
+    }
+
+    private func uniqueCitationTexts(
+        _ citations: [ContentCard.Citation],
+        detailLevel: ProductCitationDetailLevel
+    ) -> [String] {
+        var seen = Set<String>()
+        return citations.compactMap { citation in
+            let text = detailLevel.citationText(for: citation)
+            return seen.insert(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).inserted
+                ? text
+                : nil
+        }
     }
 
     private static func inferredUsesChapters(_ chapters: [ProductChapter]) -> Bool {

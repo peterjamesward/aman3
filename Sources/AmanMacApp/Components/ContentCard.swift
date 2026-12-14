@@ -28,19 +28,25 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         let location: String
         let imageName: String
         let sourceAssetIdentifier: String
+        let albumTitle: String?
+        let author: String?
 
         init(
             id: String,
             title: String,
             location: String,
             imageName: String,
-            sourceAssetIdentifier: String
+            sourceAssetIdentifier: String,
+            albumTitle: String? = nil,
+            author: String? = nil
         ) {
             self.id = id
             self.title = title
             self.location = location
             self.imageName = imageName
             self.sourceAssetIdentifier = sourceAssetIdentifier
+            self.albumTitle = albumTitle
+            self.author = author
         }
 
         init(page: OCRSearchDocument) {
@@ -49,8 +55,31 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
                 title: page.summaryTitle ?? "Page \(page.albumPosition + 1)",
                 location: page.hierarchy.joined(separator: " › "),
                 imageName: page.imageName,
-                sourceAssetIdentifier: page.sourceAssetIdentifier
+                sourceAssetIdentifier: page.sourceAssetIdentifier,
+                albumTitle: page.hierarchy.last,
+                author: page.possibleAuthor
             )
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case title
+            case location
+            case imageName
+            case sourceAssetIdentifier
+            case albumTitle
+            case author
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            title = try container.decode(String.self, forKey: .title)
+            location = try container.decode(String.self, forKey: .location)
+            imageName = try container.decode(String.self, forKey: .imageName)
+            sourceAssetIdentifier = try container.decode(String.self, forKey: .sourceAssetIdentifier)
+            albumTitle = try container.decodeIfPresent(String.self, forKey: .albumTitle)
+            author = try container.decodeIfPresent(String.self, forKey: .author)
         }
     }
 

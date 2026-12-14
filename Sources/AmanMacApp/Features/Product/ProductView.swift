@@ -8,6 +8,8 @@ private final class ProductEditorModel: ObservableObject {
     @Published var chapters = ProductEditorModel.initialChapters()
     @Published var usesSections = false
     @Published var usesChapters = false
+    @Published var citationLocality: ProductCitationLocality = .block
+    @Published var citationDetailLevel: ProductCitationDetailLevel = .albumTitle
     @Published private(set) var products: [Product] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var suggestingAbstractIDs = Set<UUID>()
@@ -22,7 +24,10 @@ private final class ProductEditorModel: ObservableObject {
     }
 
     var consolidatedMarkdown: String {
-        currentProduct.consolidatedMarkdown
+        currentProduct.consolidatedMarkdown(
+            citationLocality: citationLocality,
+            citationDetailLevel: citationDetailLevel
+        )
     }
 
     var hasUnsavedChanges: Bool {
@@ -715,6 +720,20 @@ struct ProductView: View {
                         Text("Consolidated Markdown")
                             .font(.headline)
                         Spacer()
+                        Picker("Citation locality", selection: $model.citationLocality) {
+                            ForEach(ProductCitationLocality.allCases) { locality in
+                                Text(locality.title).tag(locality)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityLabel("Citation locality")
+                        Picker("Citation details", selection: $model.citationDetailLevel) {
+                            ForEach(ProductCitationDetailLevel.allCases) { detail in
+                                Text(detail.title).tag(detail)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityLabel("Citation detail level")
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, compactLayout ? 6 : 10)

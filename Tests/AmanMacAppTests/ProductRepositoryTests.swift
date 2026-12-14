@@ -42,6 +42,105 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertTrue(product.consolidatedMarkdown.contains("> First line\n>\n> Third line"))
     }
 
+    func testCitationLocalitiesCoalesceAtTheSelectedDocumentScope() {
+        let citation = makeCitation(id: "source", title: "Record", album: "Family album")
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First", citations: [citation]))
+        let second = ProductContentCard(card: makeCard(id: "second", title: "Second", citations: [citation]))
+        let product = Product(
+            name: "Citations",
+            chapters: [
+                ProductChapter(
+                    title: "Chapter one",
+                    sections: [
+                        ProductSection(title: "Section one", contentCards: [first]),
+                        ProductSection(title: "Section two", contentCards: [second])
+                    ]
+                )
+            ],
+            usesSections: true,
+            usesChapters: true
+        )
+
+        let blockMarkdown = product.consolidatedMarkdown(
+            citationLocality: .block,
+            citationDetailLevel: .albumTitle
+        )
+        let sectionMarkdown = product.consolidatedMarkdown(
+            citationLocality: .section,
+            citationDetailLevel: .albumTitle
+        )
+        let chapterMarkdown = product.consolidatedMarkdown(
+            citationLocality: .chapter,
+            citationDetailLevel: .albumTitle
+        )
+        let endMarkdown = product.consolidatedMarkdown(
+            citationLocality: .end,
+            citationDetailLevel: .albumTitle
+        )
+
+        XCTAssertEqual(occurrences(of: "- Family album", in: blockMarkdown), 2)
+        XCTAssertEqual(occurrences(of: "[^citation-", in: sectionMarkdown), 4)
+        XCTAssertEqual(occurrences(of: "]: Family album", in: sectionMarkdown), 2)
+        XCTAssertEqual(occurrences(of: "[^citation-", in: chapterMarkdown), 3)
+        XCTAssertEqual(occurrences(of: "]: Family album", in: chapterMarkdown), 1)
+        XCTAssertEqual(occurrences(of: "[^citation-", in: endMarkdown), 3)
+        XCTAssertEqual(occurrences(of: "]: Family album", in: endMarkdown), 1)
+        XCTAssertTrue(endMarkdown.hasSuffix("]: Family album"))
+    }
+
+    func testCitationDetailLevelsCoalesceAndOmitUnknownAuthors() {
+        let citations = [
+            makeCitation(id: "one", title: "Letter", album: "Archive", author: "A. Writer"),
+            makeCitation(id: "two", title: "Diary", album: "Archive")
+        ]
+        let product = Product(
+            name: "Citation details",
+            contentCards: [
+                ProductContentCard(card: makeCard(id: "card", title: "Card", citations: citations))
+            ]
+        )
+
+        let albumOnly = product.consolidatedMarkdown(
+            citationLocality: .block,
+            citationDetailLevel: .albumTitle
+        )
+        let documentAndAlbum = product.consolidatedMarkdown(
+            citationLocality: .block,
+            citationDetailLevel: .documentAndAlbum
+        )
+        let withAuthorWhenKnown = product.consolidatedMarkdown(
+            citationLocality: .block,
+            citationDetailLevel: .documentAuthorAndAlbum
+        )
+
+        XCTAssertEqual(occurrences(of: "- Archive", in: albumOnly), 1)
+        XCTAssertTrue(documentAndAlbum.contains("- Letter — Archive"))
+        XCTAssertTrue(documentAndAlbum.contains("- Diary — Archive"))
+        XCTAssertTrue(withAuthorWhenKnown.contains("- Letter, A. Writer — Archive"))
+        XCTAssertTrue(withAuthorWhenKnown.contains("- Diary — Archive"))
+        XCTAssertFalse(withAuthorWhenKnown.contains("Unknown author"))
+    }
+
+    func testCitationMetadataDecodesWhenReadingLegacyCards() throws {
+        let citation = makeCitation(id: "source", title: "Record", album: "Album", author: "Author")
+        let card = makeCard(id: "card", title: "Card", citations: [citation])
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(card)) as? [String: Any]
+        )
+        var encodedCitations = try XCTUnwrap(object["citations"] as? [[String: Any]])
+        encodedCitations[0].removeValue(forKey: "albumTitle")
+        encodedCitations[0].removeValue(forKey: "author")
+        object["citations"] = encodedCitations
+
+        let decoded = try JSONDecoder().decode(
+            ContentCard.self,
+            from: JSONSerialization.data(withJSONObject: object)
+        )
+
+        XCTAssertNil(decoded.citations[0].albumTitle)
+        XCTAssertNil(decoded.citations[0].author)
+    }
+
     func testLegacyProductCardDefaultsMissingRenderingHintToNormal() throws {
         let card = ProductContentCard(card: makeCard(id: "legacy", title: "Legacy"))
         var object = try XCTUnwrap(
@@ -365,16 +464,42 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertEqual(product.contentCards, [first, second])
     }
 
-    private func makeCard(id: String, title: String, content: String? = nil) -> ContentCard {
+    private func makeCard(
+        id: String,
+        title: String,
+        content: String? = nil,
+        citations: [ContentCard.Citation] = []
+    ) -> ContentCard {
         ContentCard(
             id: id,
             origin: .browse,
             title: title,
             context: "Folder",
             content: content ?? "Content \(id)",
-            citations: [],
+            citations: citations,
             imageName: nil,
             imageAssetIdentifier: nil
         )
+    }
+
+    private func makeCitation(
+        id: String,
+        title: String,
+        album: String,
+        author: String? = nil
+    ) -> ContentCard.Citation {
+        ContentCard.Citation(
+            id: id,
+            title: title,
+            location: "Folder › \(album)",
+            imageName: "\(id).jpg",
+            sourceAssetIdentifier: id,
+            albumTitle: album,
+            author: author
+        )
+    }
+
+    private func occurrences(of needle: String, in string: String) -> Int {
+        string.components(separatedBy: needle).count - 1
     }
 }
