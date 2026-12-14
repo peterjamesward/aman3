@@ -59,8 +59,7 @@ struct SearchView: View {
                                 PhotoListRow(
                                     page: result.document,
                                     isCited: model.citedPages.contains(where: { $0.id == result.id }),
-                                    previewSearchQuery: searchQuery,
-                                    contentCard: .seek(result, searchTerm: searchQuery)
+                                    previewSearchQuery: searchQuery
                                 )
                                     .tag(result.id as String?)
                             }
