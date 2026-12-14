@@ -1,10 +1,18 @@
 import AppKit
+import Photos
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AppShellView: View {
     @State private var selection: AppSection? = .overview
     @State private var visitedSections: Set<AppSection> = [.overview]
     @State private var isSidebarVisible = true
+    @State private var parkedCards: [ParkedContentCard] = []
+    @State private var didRestoreParkedCards = false
+    @State private var cardParkStorageError: String?
+    @State private var isCardParkTargeted = false
+    @State private var selectedParkedCard: ParkedContentCard?
+    @SceneStorage("parkedContentCards") private var parkedCardsData = Data()
     @State private var browseSearchQuery = ""
     @State private var browseSearchRequestID = 0
     @State private var searchQuery = ""
@@ -29,37 +37,103 @@ struct AppShellView: View {
         VStack(spacing: 0) {
             HSplitView {
                 if isSidebarVisible {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("Views")
-                                .font(.headline)
-                            Spacer()
-                            Button {
-                                isAlphabetical.toggle()
-                            } label: {
-                                Image(systemName: "arrow.up.arrow.down")
+                    VSplitView {
+                        VStack(spacing: 0) {
+                            HStack {
+                                Text("Views")
+                                    .font(.headline)
+                                Spacer()
+                                Button {
+                                    isAlphabetical.toggle()
+                                } label: {
+                                    Image(systemName: "arrow.up.arrow.down")
+                                }
+                                .buttonStyle(.plain)
+                                .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
                             }
-                            .buttonStyle(.plain)
-                            .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
 
-                        Divider()
+                            Divider()
 
-                        List(selection: $selection) {
-                            Section("Workspace") {
-                                ForEach(orderedSections) { section in
-                                    Label(section.title, systemImage: section.symbol)
-                                        .tag(section as AppSection?)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            selection = section
-                                        }
+                            List(selection: $selection) {
+                                Section("Workspace") {
+                                    ForEach(orderedSections) { section in
+                                        Label(section.title, systemImage: section.symbol)
+                                            .tag(section as AppSection?)
+                                            .contentShape(Rectangle())
+                                            .onTapGesture {
+                                                selection = section
+                                            }
+                                    }
                                 }
                             }
+                            .listStyle(.sidebar)
                         }
-                        .listStyle(.sidebar)
+                        .frame(minHeight: 200, maxHeight: .infinity)
+
+                        VStack(spacing: 0) {
+                            HStack {
+                                Text("Card Park")
+                                    .font(.headline)
+                                Spacer()
+                                Text(parkedCards.count.formatted())
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+
+                            Divider()
+
+                            ScrollView {
+                                if let cardParkStorageError {
+                                    Label(cardParkStorageError, systemImage: "exclamationmark.triangle")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .padding(10)
+                                }
+                                if parkedCards.isEmpty {
+                                    VStack(spacing: 8) {
+                                        Image(systemName: "rectangle.stack.badge.plus")
+                                            .font(.title2)
+                                            .foregroundStyle(.secondary)
+                                        Text("Drop content cards here")
+                                            .font(.callout)
+                                            .foregroundStyle(.secondary)
+                                            .multilineTextAlignment(.center)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 120)
+                                    .padding(12)
+                                } else {
+                                    LazyVStack(alignment: .leading, spacing: 8) {
+                                        ForEach(parkedCards) { parkedCard in
+                                            CardParkRow(card: parkedCard.card) {
+                                                parkedCards.removeAll { $0.id == parkedCard.id }
+                                                saveParkedCards()
+                                            } onOpen: {
+                                                selectedParkedCard = parkedCard
+                                            }
+                                        }
+                                    }
+                                    .padding(10)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(
+                                isCardParkTargeted ? Color.accentColor.opacity(0.07) : Color.clear
+                            )
+                            .onDrop(of: [UTType.json], isTargeted: $isCardParkTargeted) { providers in
+                                let cardProviders = providers.filter {
+                                    $0.hasItemConformingToTypeIdentifier(UTType.json.identifier)
+                                }
+                                guard !cardProviders.isEmpty else { return false }
+                                cardProviders.forEach(loadParkedCard(from:))
+                                return true
+                            }
+                        }
+                        .frame(minHeight: 180, maxHeight: .infinity)
                     }
                     .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
                 }
@@ -177,7 +251,60 @@ struct AppShellView: View {
             resumeSummaryQueue(forceRestart: true)
         }
         .task {
+            restoreParkedCards()
             await checkOllamaAtLaunch()
+        }
+        .sheet(item: $selectedParkedCard) { parkedCard in
+            ContentCardDetailView(card: parkedCard.card)
+        }
+    }
+
+    private func restoreParkedCards() {
+        guard !didRestoreParkedCards else { return }
+        didRestoreParkedCards = true
+        guard !parkedCardsData.isEmpty else { return }
+
+        do {
+            parkedCards = try JSONDecoder().decode([ParkedContentCard].self, from: parkedCardsData)
+        } catch {
+            do {
+                let legacyCards = try JSONDecoder().decode([ContentCard].self, from: parkedCardsData)
+                parkedCards = legacyCards.map(ParkedContentCard.init(card:))
+                saveParkedCards()
+            } catch {
+                cardParkStorageError = "Could not restore Card Park: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func saveParkedCards() {
+        do {
+            parkedCardsData = try JSONEncoder().encode(parkedCards)
+            cardParkStorageError = nil
+        } catch {
+            cardParkStorageError = "Could not save Card Park: \(error.localizedDescription)"
+        }
+    }
+
+    private func loadParkedCard(from provider: NSItemProvider) {
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.json.identifier) { data, error in
+            DispatchQueue.main.async {
+                guard let data else {
+                    cardParkStorageError = "Could not read dropped card: \(error?.localizedDescription ?? "No card data was provided.")"
+                    return
+                }
+
+                do {
+                    let card = try JSONDecoder().decode(ContentCard.self, from: data)
+                    guard !parkedCards.contains(where: { $0.contentHash == card.deduplicationHash }) else {
+                        return
+                    }
+                    parkedCards.append(ParkedContentCard(card: card))
+                    saveParkedCards()
+                } catch {
+                    cardParkStorageError = "Could not read dropped card: \(error.localizedDescription)"
+                }
+            }
         }
     }
 
@@ -269,6 +396,33 @@ struct AppShellView: View {
     }
 }
 
+private struct ParkedContentCard: Codable, Identifiable {
+    let id: UUID
+    let contentHash: String
+    let card: ContentCard
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case contentHash
+        case card
+    }
+
+    init(card: ContentCard) {
+        self.id = UUID()
+        self.contentHash = card.deduplicationHash
+        self.card = card
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let card = try container.decode(ContentCard.self, forKey: .card)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.contentHash = try container.decodeIfPresent(String.self, forKey: .contentHash)
+            ?? card.deduplicationHash
+        self.card = card
+    }
+}
+
 private struct SearchBar: View {
     @Binding var query: String
     let onSubmit: () -> Void
@@ -325,5 +479,187 @@ private struct SearchTermPicker: View {
 
     private var widestTitle: String {
         SearchTermMode.allCases.map(\.title).max { $0.count < $1.count } ?? ""
+    }
+}
+
+private struct CardParkRow: View {
+    let card: ContentCard
+    let onRemove: () -> Void
+    let onOpen: () -> Void
+
+    private var contextTitle: String {
+        card.context.isEmpty ? card.title : card.context
+    }
+
+    private var contentFragment: String {
+        let fragment = card.content.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if !fragment.isEmpty {
+            return String(fragment.prefix(110))
+        }
+        return card.imageName.map { "Image: \($0)" } ?? "No text preview"
+    }
+
+    private var originSymbol: String {
+        switch card.origin {
+        case .browse: "photo"
+        case .seek: "magnifyingglass"
+        case .ask: "text.bubble"
+        case .knowledgeBase: "books.vertical"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Label(card.origin.title, systemImage: originSymbol)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button(action: onRemove) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove from Card Park")
+                .accessibilityLabel("Remove \(card.title) from Card Park")
+            }
+
+            Text(contextTitle)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !card.context.isEmpty, card.context != card.title {
+                Text(card.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Text(contentFragment)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(9)
+        .background(
+            Color.accentColor.opacity(0.035),
+            in: RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius)
+                .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius))
+        .draggable(card)
+        .onTapGesture(count: 2, perform: onOpen)
+        .help("Double-click to open or drag this card from Card Park")
+    }
+}
+
+private struct ContentCardDetailView: View {
+    let card: ContentCard
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label(card.origin.title, systemImage: "rectangle.stack")
+                    .font(.headline)
+                Spacer()
+                Button("Close") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+
+            ContentCardView(card: card) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let imageAssetIdentifier = card.imageAssetIdentifier {
+                            ParkedCardImagePreview(assetIdentifier: imageAssetIdentifier)
+                        }
+                        MarkdownAnswerView(markdown: card.content)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .padding(12)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 480, minHeight: 360)
+    }
+}
+
+@MainActor
+private final class ParkedCardImageModel: ObservableObject {
+    @Published private(set) var image: NSImage?
+    @Published private(set) var errorMessage: String?
+
+    func load(assetIdentifier: String) async {
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetIdentifier], options: nil)
+        guard let asset = assets.firstObject else {
+            errorMessage = "The source image is no longer available in Photos."
+            return
+        }
+
+        await withCheckedContinuation { continuation in
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .highQualityFormat
+            options.resizeMode = .fast
+
+            PHImageManager.default().requestImage(
+                for: asset,
+                targetSize: CGSize(width: 1600, height: 1600),
+                contentMode: .aspectFit,
+                options: options
+            ) { [weak self] image, info in
+                if info?[PHImageResultIsDegradedKey] as? Bool == true { return }
+                Task { @MainActor in
+                    if let error = info?[PHImageErrorKey] as? Error {
+                        self?.errorMessage = error.localizedDescription
+                    } else if let image {
+                        self?.image = image
+                    } else {
+                        self?.errorMessage = "Photos could not provide this image."
+                    }
+                    continuation.resume()
+                }
+            }
+        }
+    }
+}
+
+private struct ParkedCardImagePreview: View {
+    let assetIdentifier: String
+    @StateObject private var model = ParkedCardImageModel()
+
+    var body: some View {
+        Group {
+            if let image = model.image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 360)
+            } else if let errorMessage = model.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView("Loading image…")
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .task(id: assetIdentifier) {
+            await model.load(assetIdentifier: assetIdentifier)
+        }
     }
 }

@@ -385,38 +385,35 @@ private struct KnowledgeFactsPane: View {
                         .foregroundStyle(.secondary)
                 }
             } else if let facts = model.facts {
-                VStack(spacing: 0) {
-                    ScrollView {
-                        MarkdownAnswerView(markdown: facts)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(12)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    if !entry.citations.isEmpty {
-                        Divider()
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Sources")
-                                .font(.headline)
-                            CitationCarousel(
-                                citations: entry.citations.map { page in
-                                    OllamaQuestionAnswer.CitedPage(
-                                        page: page,
-                                        title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
-                                    )
-                                },
-                                selectedCitationID: selectedCitationID,
-                                onSelect: { selectedCitationID = $0 }
-                            )
+                ContentCardView(card: .knowledgeBase(entry: entry, facts: facts)) {
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            MarkdownAnswerView(markdown: facts)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .padding(12)
                         }
-                        .padding(.top, 10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if !entry.citations.isEmpty {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Sources")
+                                    .font(.headline)
+                                CitationCarousel(
+                                    citations: entry.citations.map { page in
+                                        OllamaQuestionAnswer.CitedPage(
+                                            page: page,
+                                            title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                                        )
+                                    },
+                                    selectedCitationID: selectedCitationID,
+                                    onSelect: { selectedCitationID = $0 }
+                                )
+                            }
+                            .padding(.top, 10)
+                        }
                     }
-                }
-                .background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color.secondary.opacity(0.25))
                 }
             } else if let errorMessage = model.errorMessage {
                 VStack(spacing: 12) {

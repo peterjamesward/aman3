@@ -55,7 +55,13 @@ struct BrowseView: View {
             .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
 
             if let photo = model.selectedPhoto {
-                PageDetailView(page: photo, searchQuery: model.activeSearchQuery)
+                ContentCardView(card: .browse(photo)) {
+                    PageDetailView(
+                        page: photo,
+                        searchQuery: model.activeSearchQuery,
+                        showsPageContext: false
+                    )
+                }
                     .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 emptyMessage(
@@ -314,6 +320,7 @@ struct PhotoListRow: View {
     let page: OCRSearchDocument
     var isCited = false
     var previewSearchQuery = ""
+    var contentCard: ContentCard?
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
     @State private var isCitationBadgeHovered = false
@@ -322,17 +329,38 @@ struct PhotoListRow: View {
     @State private var previewDismissTask: Task<Void, Never>?
 
     var body: some View {
+        Group {
+            if let contentCard {
+                ContentCardView(card: contentCard) {
+                    rowContent
+                }
+            } else {
+                rowContent
+            }
+        }
+        .onDisappear {
+            previewDismissTask?.cancel()
+        }
+    }
+
+    private var rowContent: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                if hasCurrentSummary {
+                if let contentCard {
+                    Text(contentCard.content)
+                        .font(.callout)
+                        .lineLimit(3)
+                } else {
+                    Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                }
+                if contentCard == nil, hasCurrentSummary {
                     Text(page.summaryText ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
-                } else {
+                } else if contentCard == nil {
                     if !page.text.isEmpty {
                         Text(page.text)
                             .font(.caption)
@@ -380,9 +408,6 @@ struct PhotoListRow: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onDisappear {
-            previewDismissTask?.cancel()
-        }
     }
 
     private func schedulePreviewDismissal() {

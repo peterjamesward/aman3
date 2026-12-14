@@ -48,7 +48,8 @@ struct SearchView: View {
                                 PhotoListRow(
                                     page: result.document,
                                     isCited: model.citedPages.contains(where: { $0.id == result.id }),
-                                    previewSearchQuery: searchQuery
+                                    previewSearchQuery: searchQuery,
+                                    contentCard: .seek(result, searchTerm: searchQuery)
                                 )
                                     .tag(result.id as String?)
                             }
@@ -187,7 +188,16 @@ struct SearchView: View {
                                 Text("Your answer will appear here.")
                                     .foregroundStyle(.secondary)
                             } else {
-                                MarkdownAnswerView(markdown: model.answer)
+                                ContentCardView(
+                                    card: .ask(
+                                        answer: model.answer,
+                                        searchTerm: model.activeQuery,
+                                        question: question,
+                                        citedPages: model.citedPages.map(\.page)
+                                    )
+                                ) {
+                                    MarkdownAnswerView(markdown: model.answer)
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

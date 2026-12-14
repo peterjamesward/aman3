@@ -97,6 +97,7 @@ struct PageDetailView: View {
 
     let page: OCRSearchDocument
     let searchQuery: String
+    var showsPageContext = true
 
     @StateObject private var imageModel = PhotoAssetImageModel()
     @State private var selectedTab: PreviewTab = .image
@@ -111,14 +112,16 @@ struct PageDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(page.hierarchy.joined(separator: " › "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                if hasCurrentSummary, let possibleAuthor = page.possibleAuthor {
-                    LabeledContent("Possible author", value: possibleAuthor)
-                        .font(.caption)
+            if showsPageContext {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(page.hierarchy.joined(separator: " › "))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    if hasCurrentSummary, let possibleAuthor = page.possibleAuthor {
+                        LabeledContent("Possible author", value: possibleAuthor)
+                            .font(.caption)
+                    }
                 }
             }
 
