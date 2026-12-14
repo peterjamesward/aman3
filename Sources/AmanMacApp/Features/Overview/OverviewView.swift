@@ -3,10 +3,13 @@ import SwiftUI
 @MainActor
 private final class OverviewIndexModel: ObservableObject {
     @Published private(set) var summary: LibraryIndexSummary?
+    @Published private(set) var productCount: Int?
     @Published private(set) var errorMessage: String?
+    @Published private(set) var productErrorMessage: String?
     @Published private(set) var isRebuildingKnowledgeBase = false
 
     func refresh(model: String) async {
+        refreshProductCount()
         do {
             summary = try await Task.detached(priority: .userInitiated) {
                 try OCRIndexStore().summary(model: model.isEmpty ? nil : model)
@@ -15,6 +18,16 @@ private final class OverviewIndexModel: ObservableObject {
         } catch {
             summary = nil
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshProductCount() {
+        do {
+            productCount = try ProductRepository().productCount()
+            productErrorMessage = nil
+        } catch {
+            productCount = nil
+            productErrorMessage = error.localizedDescription
         }
     }
 
@@ -115,6 +128,12 @@ struct OverviewView: View {
                         }
                     }
                     MetricCard(
+                        title: "Products",
+                        value: indexModel.productCount?.formatted() ?? "—",
+                        detail: "Saved in the product repository",
+                        symbol: "shippingbox"
+                    )
+                    MetricCard(
                         title: "Pages summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
                         detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
@@ -150,6 +169,13 @@ struct OverviewView: View {
 
                 if let errorMessage = indexModel.errorMessage {
                     Label("Could not update archive data: \(errorMessage)", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+
+                if let productErrorMessage = indexModel.productErrorMessage {
+                    Label("Could not count saved products: \(productErrorMessage)", systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -211,6 +237,9 @@ struct OverviewView: View {
             Task {
                 await indexModel.refresh(model: ollamaSummarizationModel)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .productsDidChange)) { _ in
+            indexModel.refreshProductCount()
         }
         .onChange(of: ollamaSummarizationModel) { _ in
             Task { await indexModel.refresh(model: ollamaSummarizationModel) }
