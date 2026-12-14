@@ -13,16 +13,33 @@ enum ProductMySTExporter {
     static func export(
         product: Product,
         markdown: String? = nil,
+        includeBibTeX: Bool = false,
+        authorName: String = "",
         to parentDirectoryURL: URL
     ) throws -> URL {
         let projectDirectoryURL = try createProjectDirectory(for: product, in: parentDirectoryURL)
         do {
-            let configuration = configurationYAML(for: product)
+            let references = includeBibTeX ? ProductArchiveBibliography.references(for: product) : []
+            let configuration = configurationYAML(
+                for: product,
+                includesBibliography: !references.isEmpty,
+                authorName: authorName
+            )
             let source = try markdownSource(
                 title: product.name,
-                markdown: markdown ?? product.consolidatedMarkdown,
+                markdown: markdown ?? product.consolidatedMarkdown(
+                    citationLocality: .block,
+                    citationDetailLevel: .albumTitle,
+                    useBibTeXCitations: includeBibTeX
+                ),
                 projectDirectoryURL: projectDirectoryURL
             )
+            if !references.isEmpty {
+                try Data(bibTeX(references).utf8).write(
+                    to: projectDirectoryURL.appendingPathComponent("references.bib"),
+                    options: .atomic
+                )
+            }
             try Data(configuration.utf8).write(
                 to: projectDirectoryURL.appendingPathComponent("myst.yml"),
                 options: .atomic
@@ -59,13 +76,26 @@ enum ProductMySTExporter {
         return slug.isEmpty ? "product" : slug
     }
 
-    private static func configurationYAML(for product: Product) -> String {
-        """
+    private static func configurationYAML(
+        for product: Product,
+        includesBibliography: Bool,
+        authorName: String
+    ) -> String {
+        var metadata = ""
+        let trimmedAuthorName = authorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedAuthorName.isEmpty {
+            metadata += "  authors:\n    - name: \(yamlString(trimmedAuthorName))\n"
+        }
+        if includesBibliography {
+            metadata += "  bibliography:\n    - references.bib\n"
+        }
+        return """
         version: 1
 
         project:
           id: \(yamlString(product.id.uuidString.lowercased()))
           title: \(yamlString(product.name))
+        \(metadata)
           toc:
             - file: index.md
           exports:
@@ -79,6 +109,43 @@ enum ProductMySTExporter {
         site:
           template: book-theme
         """
+    }
+
+    private static func bibTeX(_ references: [ProductArchiveBibliography.Reference]) -> String {
+        references.map { reference in
+            """
+            @misc{\(reference.key),
+              title = {\(bibTeXValue(reference.albumTitle))},
+              howpublished = {Aman photo archive},
+              note = {Author unknown. Archive folder: \(bibTeXValue(reference.location))}
+            }
+            """
+        }
+        .joined(separator: "\n\n") + "\n"
+    }
+
+    private static func bibTeXValue(_ value: String) -> String {
+        value
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+            .joined(separator: " ")
+            .unicodeScalars
+            .map { scalar in
+                switch scalar {
+                case "\\": "\\textbackslash{}"
+                case "{": "\\{"
+                case "}": "\\}"
+                case "#": "\\#"
+                case "$": "\\$"
+                case "%": "\\%"
+                case "&": "\\&"
+                case "_": "\\_"
+                case "~": "\\textasciitilde{}"
+                case "^": "\\textasciicircum{}"
+                default: String(scalar)
+                }
+            }
+            .joined()
     }
 
     private static func markdownSource(

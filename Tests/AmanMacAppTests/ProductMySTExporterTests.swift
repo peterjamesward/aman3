@@ -37,6 +37,7 @@ final class ProductMySTExporterTests: XCTestCase {
         XCTAssertEqual(projectDirectory.lastPathComponent, "field-notes")
         XCTAssertTrue(configuration.contains("template: book-theme"))
         XCTAssertTrue(configuration.contains("- file: index.md"))
+        XCTAssertFalse(configuration.contains("authors:"))
         XCTAssertTrue(configuration.contains(
             "  exports:\n    - format: pdf\n      article: index.md\n      output: exports/field-notes.pdf\n"
                 + "    - format: docx\n      article: index.md\n      output: exports/field-notes.docx"
@@ -96,10 +97,109 @@ final class ProductMySTExporterTests: XCTestCase {
         XCTAssertEqual(exportedImage, pngData)
     }
 
+    func testBibTeXOptionCitesDistinctArchiveFoldersAndWritesCompatibleEntries() throws {
+        let parentDirectory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parentDirectory) }
+        let first = makeCard(id: "first", title: "First page", album: "Family & Friends")
+        let second = makeCard(id: "second", title: "Second page", album: "Family & Friends")
+        let otherAlbum = makeCard(id: "third", title: "Third page", album: "Letters_1900")
+        let product = Product(name: "Archive notes", contentCards: [
+            ProductContentCard(card: first),
+            ProductContentCard(card: second),
+            ProductContentCard(card: otherAlbum)
+        ])
+
+        let projectDirectory = try ProductMySTExporter.export(
+            product: product,
+            includeBibTeX: true,
+            to: parentDirectory
+        )
+        let configuration = try String(
+            contentsOf: projectDirectory.appendingPathComponent("myst.yml"),
+            encoding: .utf8
+        )
+        let source = try String(contentsOf: projectDirectory.appendingPathComponent("index.md"), encoding: .utf8)
+        let bibliography = try String(
+            contentsOf: projectDirectory.appendingPathComponent("references.bib"),
+            encoding: .utf8
+        )
+
+        XCTAssertTrue(configuration.contains("bibliography:\n    - references.bib"))
+        XCTAssertTrue(source.contains("[@archive-family-friends-"))
+        XCTAssertTrue(source.contains("[@archive-letters-1900-"))
+        XCTAssertFalse(source.contains("**Citations**"))
+        XCTAssertFalse(source.contains("[^citation-"))
+        XCTAssertEqual(occurrences(of: "@misc{", in: bibliography), 2)
+        XCTAssertTrue(bibliography.contains("title = {Family \\& Friends}"))
+        XCTAssertTrue(bibliography.contains("Archive folder: Old papers › Family \\& Friends"))
+        XCTAssertTrue(bibliography.contains("Author unknown"))
+        XCTAssertFalse(bibliography.contains("author ="))
+        XCTAssertFalse(bibliography.contains("year ="))
+    }
+
+    func testBibTeXIsOptInAndExistingExportRemainsUnchanged() throws {
+        let parentDirectory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parentDirectory) }
+        let product = Product(name: "No BibTeX", contentCards: [
+            ProductContentCard(card: makeCard(id: "page", title: "Page", album: "Archive"))
+        ])
+
+        let projectDirectory = try ProductMySTExporter.export(product: product, to: parentDirectory)
+        let source = try String(contentsOf: projectDirectory.appendingPathComponent("index.md"), encoding: .utf8)
+
+        XCTAssertTrue(source.contains("**Citations**"))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: projectDirectory.appendingPathComponent("references.bib").path
+        ))
+    }
+
+    func testConfiguredAuthorIsWrittenToMySTProjectYAML() throws {
+        let parentDirectory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parentDirectory) }
+
+        let projectDirectory = try ProductMySTExporter.export(
+            product: Product(name: "Author metadata"),
+            authorName: "Ada \"Augusta\" Lovelace",
+            to: parentDirectory
+        )
+        let configuration = try String(
+            contentsOf: projectDirectory.appendingPathComponent("myst.yml"),
+            encoding: .utf8
+        )
+
+        XCTAssertTrue(configuration.contains("authors:\n    - name: \"Ada \\\"Augusta\\\" Lovelace\""))
+    }
+
     private func makeTemporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ProductMySTExporterTests.\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         return directory
+    }
+
+    private func makeCard(id: String, title: String, album: String) -> ContentCard {
+        ContentCard(
+            id: id,
+            origin: .browse,
+            title: title,
+            context: "Archive",
+            content: "Content from \(title)",
+            citations: [
+                ContentCard.Citation(
+                    id: "source-\(id)",
+                    title: title,
+                    location: "Old papers › \(album)",
+                    imageName: "image.png",
+                    sourceAssetIdentifier: "asset-\(id)",
+                    albumTitle: album
+                )
+            ],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+    }
+
+    private func occurrences(of needle: String, in text: String) -> Int {
+        text.components(separatedBy: needle).count - 1
     }
 }

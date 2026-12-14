@@ -118,11 +118,22 @@ private final class ProductEditorModel: ObservableObject {
         }
     }
 
-    func exportMySTProject(to parentDirectoryURL: URL) -> URL? {
+    func exportMySTProject(
+        to parentDirectoryURL: URL,
+        includeBibTeX: Bool,
+        authorName: String
+    ) -> URL? {
         do {
+            let markdown = currentProduct.consolidatedMarkdown(
+                citationLocality: citationLocality,
+                citationDetailLevel: citationDetailLevel,
+                useBibTeXCitations: includeBibTeX
+            )
             let projectURL = try ProductMySTExporter.export(
                 product: currentProduct,
-                markdown: consolidatedMarkdown,
+                markdown: markdown,
+                includeBibTeX: includeBibTeX,
+                authorName: authorName,
                 to: parentDirectoryURL
             )
             errorMessage = nil
@@ -473,6 +484,8 @@ struct ProductView: View {
     @State private var pendingAction: PendingAction?
     @State private var collapsedChapterIDs = Set<UUID>()
     @State private var collapsedSectionIDs = Set<UUID>()
+    @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
+    @AppStorage("mystAuthorName") private var mySTAuthorName = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -863,7 +876,11 @@ struct ProductView: View {
         panel.prompt = "Export Here"
         panel.message = "A new MyST project folder will be created inside the selected folder."
         guard panel.runModal() == .OK, let parentDirectoryURL = panel.url else { return }
-        if let projectURL = model.exportMySTProject(to: parentDirectoryURL) {
+        if let projectURL = model.exportMySTProject(
+            to: parentDirectoryURL,
+            includeBibTeX: includeBibTeXInMySTExport,
+            authorName: mySTAuthorName
+        ) {
             NSWorkspace.shared.activateFileViewerSelecting([projectURL])
         }
     }

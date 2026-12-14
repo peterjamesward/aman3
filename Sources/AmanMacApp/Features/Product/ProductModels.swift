@@ -1,4 +1,66 @@
 import Foundation
+import CryptoKit
+
+enum ProductArchiveBibliography {
+    struct Reference: Hashable, Identifiable {
+        let key: String
+        let albumTitle: String
+        let location: String
+
+        var id: String { key }
+    }
+
+    static func references(for product: Product) -> [Reference] {
+        references(for: product.contentCards.flatMap(\.card.citations))
+    }
+
+    static func references(for citations: [ContentCard.Citation]) -> [Reference] {
+        var referencesByKey: [String: Reference] = [:]
+        for citation in citations {
+            let location = citation.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            let albumTitle = citation.albumTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .nonEmptyCitationValue
+                ?? location.split(separator: "›").last.map(String.init)?.nonEmptyCitationValue
+                ?? "Unknown archive folder"
+            let archiveLocation = location.isEmpty ? albumTitle : location
+            let identity = "\(albumTitle.lowercased())\u{0}\(archiveLocation.lowercased())"
+            let digest = SHA256.hash(data: Data(identity.utf8))
+                .prefix(6)
+                .map { String(format: "%02x", $0) }
+                .joined()
+            let key = "archive-\(slug(albumTitle))-\(digest)"
+            referencesByKey[key] = Reference(
+                key: key,
+                albumTitle: albumTitle,
+                location: archiveLocation
+            )
+        }
+        return referencesByKey.values.sorted {
+            $0.location.localizedStandardCompare($1.location) == .orderedAscending
+        }
+    }
+
+    private static func slug(_ value: String) -> String {
+        let folded = value
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+        var result = ""
+        var previousWasSeparator = true
+        for scalar in folded.unicodeScalars {
+            if scalar.isASCII && CharacterSet.alphanumerics.contains(scalar) {
+                result.unicodeScalars.append(scalar)
+                previousWasSeparator = false
+            } else if !previousWasSeparator {
+                result.append("-")
+                previousWasSeparator = true
+            }
+        }
+        while result.last == "-" {
+            result.removeLast()
+        }
+        return result.isEmpty ? "album" : result
+    }
+}
 
 struct ProductContentCard: Codable, Equatable, Identifiable {
     enum RenderingHint: String, Codable, CaseIterable, Identifiable {
@@ -343,7 +405,8 @@ struct Product: Codable, Equatable, Identifiable {
 
     func consolidatedMarkdown(
         citationLocality: ProductCitationLocality,
-        citationDetailLevel: ProductCitationDetailLevel
+        citationDetailLevel: ProductCitationDetailLevel,
+        useBibTeXCitations: Bool = false
     ) -> String {
         var blocks: [String] = []
         var footnotes = ProductCitationFootnotes()
@@ -373,7 +436,12 @@ struct Product: Codable, Equatable, Identifiable {
                     }
                     appendContext(productCard.card.context, to: &cardBlocks)
                     appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
-                    if citationLocality == .block {
+                    if useBibTeXCitations {
+                        let references = ProductArchiveBibliography.references(for: productCard.card.citations)
+                        if !references.isEmpty {
+                            cardBlocks.append(references.map { "[@\($0.key)]" }.joined(separator: " "))
+                        }
+                    } else if citationLocality == .block {
                         let citations = uniqueCitationTexts(
                             productCard.card.citations,
                             detailLevel: citationDetailLevel
