@@ -190,7 +190,8 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         if let imageData = card.pastedImagePNGData {
             blocks.append("![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))")
         }
-        let renderedContent = renderingHint.render(card.content, title: card.title)
+        let title = card.origin == .knowledgeBase ? "" : card.title
+        let renderedContent = renderingHint.render(card.displayContent, title: title)
         if !renderedContent.isEmpty {
             blocks.append(renderedContent)
         }
@@ -430,11 +431,14 @@ struct Product: Codable, Equatable, Identifiable {
                 for productCard in section.contentCards {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
                     var cardBlocks: [String] = []
-                    if !productCard.renderingHint.usesDirectiveTitle
-                        || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    let isKnowledgeBaseCard = productCard.card.origin == .knowledgeBase
+                    if !isKnowledgeBaseCard {
+                        if !productCard.renderingHint.usesDirectiveTitle
+                            || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                        }
+                        appendContext(productCard.card.context, to: &cardBlocks)
                     }
-                    appendContext(productCard.card.context, to: &cardBlocks)
                     appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
                     if useBibTeXCitations {
                         let references = ProductArchiveBibliography.references(for: productCard.card.citations)

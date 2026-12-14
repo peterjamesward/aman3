@@ -75,4 +75,34 @@ final class ContentCardTests: XCTestCase {
             card.deduplicationHash
         )
     }
+
+    func testKnowledgeBaseDisplayContentOmitsOnlyMatchingLeadingTitleHeading() {
+        let card = ContentCard(
+            id: "knowledge-base:entry",
+            origin: .knowledgeBase,
+            title: "Ada Lovelace",
+            context: "Person",
+            content: "# Ada Lovelace\n\nA mathematician and writer.",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+
+        XCTAssertEqual(card.displayContent, "A mathematician and writer.")
+    }
+
+    func testKnowledgeBaseDisplayContentKeepsOtherHeadings() {
+        let card = ContentCard(
+            id: "knowledge-base:entry",
+            origin: .knowledgeBase,
+            title: "Ada Lovelace",
+            context: "Person",
+            content: "# Historical context\n\nA mathematician and writer.",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+
+        XCTAssertEqual(card.displayContent, card.content)
+    }
 }

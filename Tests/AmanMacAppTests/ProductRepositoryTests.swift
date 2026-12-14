@@ -42,6 +42,25 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertTrue(product.consolidatedMarkdown.contains("> First line\n>\n> Third line"))
     }
 
+    func testKnowledgeBaseCardsRenderOnlyFactsInProductMarkdown() {
+        let card = ContentCard(
+            id: "knowledge-base:person-1",
+            origin: .knowledgeBase,
+            title: "Ada Lovelace",
+            context: "Person",
+            content: "A mathematician and writer.",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+        let product = Product(
+            name: "People",
+            contentCards: [ProductContentCard(card: card)]
+        )
+
+        XCTAssertEqual(product.consolidatedMarkdown, "A mathematician and writer.")
+    }
+
     func testMySTRenderingHintsExportCalloutsAdmonitionsSidebarsAndMarginNotes() throws {
         let callout = ProductContentCard(
             card: makeCard(id: "callout", title: "Callout title"),

@@ -164,10 +164,35 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         question ?? contextValue(for: "Question:")
     }
 
+    var displayContent: String {
+        guard origin == .knowledgeBase else { return content }
+        return Self.removingDuplicateTitleHeading(from: content, title: title)
+    }
+
     private func contextValue(for label: String) -> String? {
         guard let line = context.split(separator: "\n", omittingEmptySubsequences: false)
             .first(where: { $0.hasPrefix(label) }) else { return nil }
         return line.dropFirst(label.count).trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func removingDuplicateTitleHeading(from content: String, title: String) -> String {
+        let lines = content.components(separatedBy: .newlines)
+        guard let headingIndex = lines.firstIndex(where: {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+        }) else { return content }
+        let heading = lines[headingIndex].trimmingCharacters(in: .whitespaces)
+        let headingLevel = heading.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(headingLevel) else { return content }
+        let headingTitle = heading.dropFirst(headingLevel)
+            .trimmingCharacters(in: .whitespaces)
+        guard headingTitle.localizedCaseInsensitiveCompare(title) == .orderedSame else { return content }
+
+        var remainingLines = Array(lines.dropFirst(headingIndex + 1))
+        while let firstLine = remainingLines.first,
+              firstLine.trimmingCharacters(in: .whitespaces).isEmpty {
+            remainingLines.removeFirst()
+        }
+        return remainingLines.joined(separator: "\n")
     }
 
     static var transferRepresentation: some TransferRepresentation {
@@ -210,6 +235,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
 
     static func ask(
         answer: String,
+        title: String = "Answer",
         searchTerm: String,
         question: String,
         citedPages: [OCRSearchDocument]
@@ -217,7 +243,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         ContentCard(
             id: "ask:\(searchTerm):\(question)",
             origin: .ask,
-            title: "Answer",
+            title: title,
             context: "Search term: \(searchTerm)\nQuestion: \(question)",
             content: answer,
             citations: citedPages.map(Citation.init(page:)),
@@ -316,7 +342,7 @@ struct ContentCardView<Content: View>: View {
                 }
 
                 Text(card.title)
-                    .font(.headline)
+                    .font(card.origin == .knowledgeBase ? .headline.weight(.bold) : .headline)
                     .lineLimit(2)
 
                 if !card.context.isEmpty {

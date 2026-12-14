@@ -70,11 +70,22 @@ enum KnowledgeEntityType: String, Codable, CaseIterable, Identifiable, Sendable 
 
 enum KnowledgeEntityName {
     static func canonical(_ value: String) -> (title: String, key: String)? {
-        let punctuationRemoved = String(value.unicodeScalars.filter {
+        let scalars = Array(value.unicodeScalars)
+        let punctuationRemoved = String(String.UnicodeScalarView(scalars.filter {
             !CharacterSet.punctuationCharacters.contains($0)
-        })
-        let title = punctuationRemoved.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let digitsOnlyCandidate = title.unicodeScalars.filter {
+        }))
+        let titleScalars = scalars.enumerated().filter { index, scalar in
+            guard CharacterSet.punctuationCharacters.contains(scalar) else { return true }
+            guard isNumericRangeDash(scalar),
+                  index > 0,
+                  index + 1 < scalars.count else { return false }
+            return CharacterSet.decimalDigits.contains(scalars[index - 1])
+                && CharacterSet.decimalDigits.contains(scalars[index + 1])
+        }.map(\.element)
+        let title = String(String.UnicodeScalarView(titleScalars))
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        let digitsOnlyCandidate = punctuationRemoved.unicodeScalars.filter {
             !CharacterSet.whitespacesAndNewlines.contains($0)
         }
         var numericCandidate = digitsOnlyCandidate
@@ -92,6 +103,10 @@ enum KnowledgeEntityName {
             locale: Locale(identifier: "en_US_POSIX")
         )
         return (title, key)
+    }
+
+    private static func isNumericRangeDash(_ scalar: Unicode.Scalar) -> Bool {
+        [0x002D, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015].contains(scalar.value)
     }
 }
 

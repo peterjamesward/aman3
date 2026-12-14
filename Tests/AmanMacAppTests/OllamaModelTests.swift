@@ -130,6 +130,15 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(citations.map(\.albumTitle), ["Reports", "Minutes"])
     }
 
+    func testQuestionAnswerParsesConciseOneLineTitle() throws {
+        let response = try OllamaQuestionAnswer.parse(
+            #"{"title":"  Wavelength   comparison  ","answer":"Wavelength relates to frequency.","cited_pages":[]}"#
+        )
+
+        XCTAssertEqual(response.title, "Wavelength comparison")
+        XCTAssertEqual(response.answer, "Wavelength relates to frequency.")
+    }
+
     func testCitationStylesFormatSourceDetailsOnSeparateLines() throws {
         let response = try OllamaQuestionAnswer.parse(
             #"{"answer":"The page describes a meeting.","cited_pages":[{"result_number":1,"page_title":"Generated title"}]}"#
