@@ -11,17 +11,84 @@ final class AppWindowRegistryTests: XCTestCase {
         let registry = AppWindowRegistry(defaults: defaults)
         let restoredWindowOpened = expectation(description: "Open the saved second window")
 
-        let firstWindowID = registry.registerWindow(sceneID: "new-scene") {
+        let firstRegistration = registry.registerWindow(sceneID: "new-scene") {
             restoredWindowOpened.fulfill()
         }
 
-        XCTAssertEqual(firstWindowID, "window-a")
+        XCTAssertEqual(firstRegistration.windowID, "window-a")
+        XCTAssertFalse(firstRegistration.restoresOrphans)
         await fulfillment(of: [restoredWindowOpened], timeout: 1)
 
-        let secondWindowID = registry.registerWindow(sceneID: "another-new-scene") {}
-        XCTAssertEqual(secondWindowID, "window-b")
+        let secondRegistration = registry.registerWindow(sceneID: "another-new-scene") {}
+        XCTAssertEqual(secondRegistration.windowID, "window-b")
+        XCTAssertFalse(secondRegistration.restoresOrphans)
 
-        registry.closeWindow(firstWindowID)
+        registry.closeWindow(firstRegistration.windowID)
         XCTAssertEqual(defaults.stringArray(forKey: "mainAppWindowIDs"), ["window-b"])
+    }
+
+    @MainActor
+    func testRegistersAnAdditionalOrphanRecoveryWindow() async throws {
+        let suiteName = "AppWindowRegistryOrphans.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(["window-a"], forKey: "mainAppWindowIDs")
+        let orphan = ParkedContentCard(card: makeCard())
+        defaults.set(
+            try JSONEncoder().encode([orphan]),
+            forKey: OrphanContentCardStore.storageKey
+        )
+        let registry = AppWindowRegistry(defaults: defaults)
+        let recoveryWindowOpened = expectation(description: "Open an orphan recovery window")
+
+        let restoredWindow = registry.registerWindow(sceneID: "new-scene") {
+            recoveryWindowOpened.fulfill()
+        }
+        XCTAssertEqual(restoredWindow.windowID, "window-a")
+        await fulfillment(of: [recoveryWindowOpened], timeout: 1)
+
+        let recoveryWindow = registry.registerWindow(sceneID: "recovery-scene") {}
+        XCTAssertTrue(recoveryWindow.restoresOrphans)
+        XCTAssertNotEqual(recoveryWindow.windowID, restoredWindow.windowID)
+    }
+
+    @MainActor
+    func testReusesPendingOrphanWindowIDAfterInterruptedRecovery() async throws {
+        let suiteName = "AppWindowRegistryInterruptedOrphans.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let orphanWindowID = "orphan-window"
+        defaults.set(["window-a", orphanWindowID], forKey: "mainAppWindowIDs")
+        defaults.set(orphanWindowID, forKey: "orphanRecoveryWindowID")
+        defaults.set(
+            try JSONEncoder().encode([ParkedContentCard(card: makeCard())]),
+            forKey: OrphanContentCardStore.storageKey
+        )
+        let registry = AppWindowRegistry(defaults: defaults)
+        let recoveryWindowOpened = expectation(description: "Reopen the orphan window")
+
+        let restoredWindow = registry.registerWindow(sceneID: "new-scene") {
+            recoveryWindowOpened.fulfill()
+        }
+        XCTAssertEqual(restoredWindow.windowID, "window-a")
+        await fulfillment(of: [recoveryWindowOpened], timeout: 1)
+
+        let recoveryWindow = registry.registerWindow(sceneID: "another-new-scene") {}
+        XCTAssertEqual(recoveryWindow.windowID, orphanWindowID)
+        XCTAssertTrue(recoveryWindow.restoresOrphans)
+        XCTAssertEqual(defaults.stringArray(forKey: "mainAppWindowIDs"), ["window-a", orphanWindowID])
+    }
+
+    private func makeCard() -> ContentCard {
+        ContentCard(
+            id: "orphan",
+            origin: .browse,
+            title: "Orphan",
+            context: "",
+            content: "Saved for recovery",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
     }
 }

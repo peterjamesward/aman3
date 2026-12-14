@@ -1,51 +1,94 @@
 import Foundation
 
+struct AppWindowRegistration {
+    let windowID: String
+    let restoresOrphans: Bool
+}
+
 @MainActor
 final class AppWindowRegistry {
     static let shared = AppWindowRegistry()
 
     private let defaults: UserDefaults
     private let storageKey = "mainAppWindowIDs"
+    private let orphanWindowIDKey = "orphanRecoveryWindowID"
     private var windowIDs: [String]
     private var activeWindowIDs = Set<String>()
     private var didBeginRestoration = false
     private var isTerminating = false
+    private var pendingOrphanWindowID: String?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.windowIDs = defaults.stringArray(forKey: storageKey) ?? []
+        if defaults.data(forKey: OrphanContentCardStore.storageKey) != nil {
+            let windowID = defaults.string(forKey: orphanWindowIDKey) ?? UUID().uuidString
+            pendingOrphanWindowID = windowID
+            defaults.set(windowID, forKey: orphanWindowIDKey)
+        } else {
+            defaults.removeObject(forKey: orphanWindowIDKey)
+        }
     }
 
-    func registerWindow(sceneID: String, openWindow: @escaping () -> Void) -> String {
+    func registerWindow(
+        sceneID: String,
+        openWindow: @escaping () -> Void
+    ) -> AppWindowRegistration {
         if !didBeginRestoration {
             didBeginRestoration = true
-            if windowIDs.isEmpty {
-                windowIDs = [sceneID]
+            if sceneID == pendingOrphanWindowID {
                 activeWindowIDs.insert(sceneID)
-                saveWindowIDs()
-                return sceneID
+                if !windowIDs.contains(sceneID) {
+                    windowIDs.append(sceneID)
+                    saveWindowIDs()
+                }
+                pendingOrphanWindowID = nil
+                openMissingWindows(openWindow)
+                return AppWindowRegistration(windowID: sceneID, restoresOrphans: true)
             }
 
-            let windowID = windowIDs.contains(sceneID) ? sceneID : windowIDs[0]
-            activeWindowIDs.insert(windowID)
-            Task { @MainActor in
-                await Task.yield()
-                let missingWindowCount = windowIDs.filter { !activeWindowIDs.contains($0) }.count
-                for _ in 0..<missingWindowCount {
-                    openWindow()
+            let normalWindowIDs = windowIDs.filter { $0 != pendingOrphanWindowID }
+            if normalWindowIDs.isEmpty {
+                if !windowIDs.contains(sceneID) {
+                    windowIDs.append(sceneID)
                 }
+                activeWindowIDs.insert(sceneID)
+                saveWindowIDs()
+                openMissingWindows(openWindow)
+                return AppWindowRegistration(windowID: sceneID, restoresOrphans: false)
             }
-            return windowID
+
+            let windowID = normalWindowIDs.contains(sceneID) ? sceneID : normalWindowIDs[0]
+            activeWindowIDs.insert(windowID)
+            openMissingWindows(openWindow)
+            return AppWindowRegistration(windowID: windowID, restoresOrphans: false)
+        }
+
+        if sceneID == pendingOrphanWindowID {
+            activeWindowIDs.insert(sceneID)
+            return AppWindowRegistration(windowID: sceneID, restoresOrphans: true)
         }
 
         if windowIDs.contains(sceneID), !activeWindowIDs.contains(sceneID) {
             activeWindowIDs.insert(sceneID)
-            return sceneID
+            return AppWindowRegistration(windowID: sceneID, restoresOrphans: false)
         }
 
-        if let windowID = windowIDs.first(where: { !activeWindowIDs.contains($0) }) {
+        if let windowID = windowIDs.first(where: {
+            $0 != pendingOrphanWindowID && !activeWindowIDs.contains($0)
+        }) {
             activeWindowIDs.insert(windowID)
-            return windowID
+            return AppWindowRegistration(windowID: windowID, restoresOrphans: false)
+        }
+
+        if let orphanWindowID = pendingOrphanWindowID {
+            activeWindowIDs.insert(orphanWindowID)
+            if !windowIDs.contains(orphanWindowID) {
+                windowIDs.append(orphanWindowID)
+                saveWindowIDs()
+            }
+            pendingOrphanWindowID = nil
+            return AppWindowRegistration(windowID: orphanWindowID, restoresOrphans: true)
         }
 
         activeWindowIDs.insert(sceneID)
@@ -53,7 +96,7 @@ final class AppWindowRegistry {
             windowIDs.append(sceneID)
             saveWindowIDs()
         }
-        return sceneID
+        return AppWindowRegistration(windowID: sceneID, restoresOrphans: false)
     }
 
     func closeWindow(_ windowID: String) {
@@ -65,6 +108,29 @@ final class AppWindowRegistry {
 
     func markAppTerminating() {
         isTerminating = true
+    }
+
+    func finishOrphanRecovery(windowID: String) {
+        guard defaults.string(forKey: orphanWindowIDKey) == windowID else { return }
+        defaults.removeObject(forKey: orphanWindowIDKey)
+        pendingOrphanWindowID = nil
+    }
+
+    var appIsTerminating: Bool {
+        isTerminating
+    }
+
+    private func openMissingWindows(_ openWindow: @escaping () -> Void) {
+        Task { @MainActor in
+            await Task.yield()
+            let missingWindowCount = windowIDs.filter {
+                $0 != pendingOrphanWindowID && !activeWindowIDs.contains($0)
+            }.count
+                + (pendingOrphanWindowID.map { activeWindowIDs.contains($0) ? 0 : 1 } ?? 0)
+            for _ in 0..<missingWindowCount {
+                openWindow()
+            }
+        }
     }
 
     private func saveWindowIDs() {

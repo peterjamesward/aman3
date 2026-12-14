@@ -5,23 +5,25 @@ struct MainAppWindow: View {
 
     @SceneStorage("cardParkWindowID") private var sceneWindowID = UUID().uuidString
     @State private var windowID: String?
+    @State private var shouldRestoreOrphans = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
             if let windowID {
-                AppShellView(windowID: windowID)
+                AppShellView(windowID: windowID, shouldRestoreOrphans: shouldRestoreOrphans)
             } else {
                 ProgressView()
             }
         }
         .onAppear {
             guard windowID == nil else { return }
-            let registeredWindowID = AppWindowRegistry.shared.registerWindow(sceneID: sceneWindowID) {
+            let registration = AppWindowRegistry.shared.registerWindow(sceneID: sceneWindowID) {
                 openWindow(id: Self.windowGroupID)
             }
-            sceneWindowID = registeredWindowID
-            windowID = registeredWindowID
+            sceneWindowID = registration.windowID
+            windowID = registration.windowID
+            shouldRestoreOrphans = registration.restoresOrphans
         }
         .onDisappear {
             if let windowID {

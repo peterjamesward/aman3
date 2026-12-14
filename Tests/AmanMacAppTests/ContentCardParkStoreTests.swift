@@ -50,6 +50,21 @@ final class ContentCardParkStoreTests: XCTestCase {
         XCTAssertNil(try reopenedStore.load(windowID: "window-a"))
     }
 
+    func testOrphanStoreMergesCardsAndCanBeCleared() throws {
+        let suiteName = "OrphanContentCardStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = OrphanContentCardStore(defaults: defaults)
+        let card = ParkedContentCard(card: makeCard())
+
+        try store.save([card])
+        try store.save([card])
+
+        XCTAssertEqual(try store.load().map(\.card), [card.card])
+        store.clear()
+        XCTAssertTrue(try store.load().isEmpty)
+    }
+
     private func makeCard() -> ContentCard {
         ContentCard(
             id: "browse:page-1",

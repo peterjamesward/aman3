@@ -373,8 +373,8 @@ private struct ProductCardRow: View {
                 .help("Move card down")
                 .accessibilityLabel("Move card down")
 
-                Button(role: .destructive, action: remove) {
-                    Image(systemName: "trash")
+                Button(action: remove) {
+                    Image(systemName: "xmark")
                 }
                 .help("Remove card from product")
                 .accessibilityLabel("Remove card from product")

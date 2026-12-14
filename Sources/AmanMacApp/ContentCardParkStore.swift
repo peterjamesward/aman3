@@ -57,8 +57,43 @@ struct ContentCardParkStore {
         defaults.set(data, forKey: storageKey(for: windowID))
     }
 
+    func clear(windowID: String) {
+        defaults.removeObject(forKey: storageKey(for: windowID))
+    }
+
     private func storageKey(for windowID: String) -> String {
         "parkedContentCards.\(windowID)"
+    }
+}
+
+struct OrphanContentCardStore {
+    static let storageKey = "orphanContentCards"
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func load() throws -> [ParkedContentCard] {
+        guard let data = defaults.data(forKey: Self.storageKey) else { return [] }
+        return try JSONDecoder().decode([ParkedContentCard].self, from: data)
+    }
+
+    func save(_ cards: [ParkedContentCard]) throws {
+        var mergedCards = try load()
+        for card in cards where !mergedCards.contains(where: { $0.contentHash == card.contentHash }) {
+            mergedCards.append(card)
+        }
+        guard !mergedCards.isEmpty else {
+            clear()
+            return
+        }
+        defaults.set(try JSONEncoder().encode(mergedCards), forKey: Self.storageKey)
+    }
+
+    func clear() {
+        defaults.removeObject(forKey: Self.storageKey)
     }
 }
 

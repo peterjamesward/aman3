@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct AppShellView: View {
     let windowID: String
+    let shouldRestoreOrphans: Bool
 
     @State private var selection: AppSection? = .overview
     @State private var visitedSections: Set<AppSection> = [.overview]
@@ -12,6 +13,7 @@ struct AppShellView: View {
     @State private var openContentCard: ContentCard?
     @State private var didRestoreParkedCards = false
     @State private var cardParkStorageError: String?
+    @State private var orphanStorageError: String?
     @State private var openContentCardStorageError: String?
     @State private var isCardParkTargeted = false
     @State private var cardToOpen: ContentCardRoute?
@@ -103,6 +105,12 @@ struct AppShellView: View {
                                 }
                                 if let openContentCardStorageError {
                                     Label(openContentCardStorageError, systemImage: "exclamationmark.triangle")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .padding(10)
+                                }
+                                if let orphanStorageError {
+                                    Label(orphanStorageError, systemImage: "exclamationmark.triangle")
                                         .font(.caption)
                                         .foregroundStyle(.red)
                                         .padding(10)
@@ -249,6 +257,11 @@ struct AppShellView: View {
             Divider()
             summaryStatusFooter
         }
+        .background {
+            WindowClosePrompt(windowID: windowID, parkedCards: parkedCards)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .environment(\.parkContentCard, parkCard)
         .environment(\.updateOpenContentCard) { section, card in
             guard selection == section else { return }
@@ -283,6 +296,7 @@ struct AppShellView: View {
         }
         .task {
             restoreParkedCards()
+            restoreOrphanCards()
             restoreOpenContentCard()
             await checkOllamaAtLaunch()
         }
@@ -308,6 +322,26 @@ struct AppShellView: View {
             cardParkStorageError = nil
         } catch {
             cardParkStorageError = "Could not save Card Park: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreOrphanCards() {
+        guard shouldRestoreOrphans else { return }
+        let orphanStore = OrphanContentCardStore()
+        do {
+            let orphanedCards = try orphanStore.load()
+            guard !orphanedCards.isEmpty else { return }
+            var restoredCards = parkedCards
+            for card in orphanedCards where !restoredCards.contains(where: { $0.contentHash == card.contentHash }) {
+                restoredCards.append(card)
+            }
+            try cardParkStore.save(restoredCards, windowID: windowID)
+            parkedCards = restoredCards
+            orphanStore.clear()
+            AppWindowRegistry.shared.finishOrphanRecovery(windowID: windowID)
+            orphanStorageError = nil
+        } catch {
+            orphanStorageError = "Could not restore orphaned cards: \(error.localizedDescription)"
         }
     }
 
