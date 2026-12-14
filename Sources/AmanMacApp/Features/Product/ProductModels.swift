@@ -1,14 +1,101 @@
 import Foundation
 
 struct ProductContentCard: Codable, Equatable, Identifiable {
+    enum RenderingHint: String, Codable, CaseIterable, Identifiable {
+        case normal
+        case code
+        case quote
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .normal: "Normal"
+            case .code: "Code"
+            case .quote: "Quote"
+            }
+        }
+
+        func render(_ content: String) -> String {
+            guard !content.isEmpty else { return "" }
+            switch self {
+            case .normal:
+                return content
+            case .code:
+                let longestBacktickRun = content
+                    .split(separator: "\n", omittingEmptySubsequences: false)
+                    .map { line in
+                        line.reduce(into: (current: 0, longest: 0)) { run, character in
+                            if character == "`" {
+                                run.current += 1
+                                run.longest = max(run.longest, run.current)
+                            } else {
+                                run.current = 0
+                            }
+                        }.longest
+                    }
+                    .max() ?? 0
+                let fence = String(repeating: "`", count: max(3, longestBacktickRun + 1))
+                return "\(fence)\n\(content)\n\(fence)"
+            case .quote:
+                return content
+                    .components(separatedBy: .newlines)
+                    .map { $0.isEmpty ? ">" : "> \($0)" }
+                    .joined(separator: "\n")
+            }
+        }
+    }
+
     let id: UUID
     var card: ContentCard
     var notes: String?
+    var renderingHint: RenderingHint
 
-    init(id: UUID = UUID(), card: ContentCard, notes: String? = nil) {
+    init(
+        id: UUID = UUID(),
+        card: ContentCard,
+        notes: String? = nil,
+        renderingHint: RenderingHint = .normal
+    ) {
         self.id = id
         self.card = card
         self.notes = notes
+        self.renderingHint = renderingHint
+    }
+
+    var renderedMarkdown: String {
+        var blocks: [String] = []
+        if let imageData = card.pastedImagePNGData {
+            blocks.append("![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))")
+        }
+        let renderedContent = renderingHint.render(card.content)
+        if !renderedContent.isEmpty {
+            blocks.append(renderedContent)
+        }
+        return blocks.joined(separator: "\n\n")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case card
+        case notes
+        case renderingHint
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        card = try container.decode(ContentCard.self, forKey: .card)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        renderingHint = try container.decodeIfPresent(RenderingHint.self, forKey: .renderingHint) ?? .normal
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(card, forKey: .card)
+        try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encode(renderingHint, forKey: .renderingHint)
     }
 }
 
@@ -112,7 +199,7 @@ struct Product: Codable, Equatable, Identifiable {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
                     appendHeading(productCard.card.title, level: cardHeadingLevel, to: &blocks)
                     appendContext(productCard.card.context, to: &blocks)
-                    appendAbstract(productCard.card.content, to: &blocks)
+                    appendAbstract(productCard.renderedMarkdown, to: &blocks)
                 }
             }
         }

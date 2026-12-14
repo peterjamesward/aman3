@@ -371,6 +371,7 @@ struct AppShellView: View {
         case .browse: .browse
         case .seek, .ask: .search
         case .knowledgeBase: .knowledgeBase
+        case .paste: .product
         }
     }
 
@@ -565,6 +566,9 @@ private struct CardParkRow: View {
         if !fragment.isEmpty {
             return String(fragment.prefix(110))
         }
+        if card.pastedImagePNGData != nil {
+            return "Pasted image"
+        }
         return card.imageName.map { "Image: \($0)" } ?? "No text preview"
     }
 
@@ -574,6 +578,7 @@ private struct CardParkRow: View {
         case .seek: "magnifyingglass"
         case .ask: "text.bubble"
         case .knowledgeBase: "books.vertical"
+        case .paste: "doc.on.clipboard"
         }
     }
 

@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 private final class ProductEditorModel: ObservableObject {
@@ -175,6 +177,23 @@ private final class ProductEditorModel: ObservableObject {
                 chapters[chapterIndex].sections[sectionIndex].contentCards.removeAll { $0.id == id }
             }
         }
+    }
+
+    func updateRenderingHint(_ hint: ProductContentCard.RenderingHint, for id: UUID) {
+        for chapterIndex in chapters.indices {
+            for sectionIndex in chapters[chapterIndex].sections.indices {
+                guard let cardIndex = chapters[chapterIndex].sections[sectionIndex].contentCards
+                    .firstIndex(where: { $0.id == id }) else {
+                    continue
+                }
+                chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].renderingHint = hint
+                return
+            }
+        }
+    }
+
+    func reportError(_ message: String) {
+        errorMessage = message
     }
 
     func splitSection(after cardID: UUID) {
@@ -478,6 +497,10 @@ struct ProductView: View {
                         Text("Product Structure")
                             .font(.headline)
                         Spacer()
+                        Button(action: pasteFromClipboard) {
+                            Label("Paste", systemImage: "doc.on.clipboard")
+                        }
+                        .help("Paste clipboard text or an image into the product")
                         Text(model.contentCards.count.formatted())
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -607,6 +630,10 @@ struct ProductView: View {
                                                         count: model.contentCards.count,
                                                         compactLayout: compactLayout,
                                                         moveDestinations: moveDestinations(from: section.id),
+                                                        renderingHint: productCard.renderingHint,
+                                                        updateRenderingHint: {
+                                                            model.updateRenderingHint($0, for: productCard.id)
+                                                        },
                                                         move: { model.moveCard(id: productCard.id, by: $0) },
                                                         moveToSection: {
                                                             model.moveCard(id: productCard.id, toSectionID: $0)
@@ -639,10 +666,11 @@ struct ProductView: View {
                                                 )
                                             }
                                         }
-                                        .dropDestination(for: ContentCard.self) { cards, _ in
-                                            guard !cards.isEmpty else { return false }
-                                            model.addCards(cards, to: section.id)
-                                            return true
+                                        .onDrop(
+                                            of: Self.productDropTypes,
+                                            isTargeted: nil
+                                        ) { providers in
+                                            handleDrop(providers, to: section.id)
                                         }
                                     }
                                 }
@@ -664,10 +692,11 @@ struct ProductView: View {
                         .padding(compactLayout ? 8 : 14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .dropDestination(for: ContentCard.self) { cards, _ in
-                        guard !cards.isEmpty else { return false }
-                        model.addCards(cards)
-                        return true
+                    .onDrop(
+                        of: Self.productDropTypes,
+                        isTargeted: nil
+                    ) { providers in
+                        handleDrop(providers)
                     }
                 }
                 .frame(minWidth: 250, idealWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
@@ -774,6 +803,108 @@ struct ProductView: View {
             get: { model.chapterTitle(id) },
             set: { model.updateChapterTitle(id, to: $0) }
         )
+    }
+
+    private func pasteFromClipboard() {
+        let pasteboard = NSPasteboard.general
+        if let image = pasteboard.readObjects(
+            forClasses: [NSImage.self],
+            options: nil
+        )?.first as? NSImage {
+            guard let card = pastedImageCard(from: image) else {
+                model.reportError("The clipboard image could not be read.")
+                return
+            }
+            model.addCards([card])
+            model.clearError()
+            return
+        }
+
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            model.addCards([.pasted(text: text)])
+            model.clearError()
+            return
+        }
+        model.reportError("The clipboard does not contain plain text or an image.")
+    }
+
+    private static let productDropTypes = [
+        UTType.json.identifier,
+        UTType.plainText.identifier,
+        UTType.image.identifier
+    ]
+
+    private func handleDrop(_ providers: [NSItemProvider], to sectionID: UUID? = nil) -> Bool {
+        guard !providers.isEmpty else { return false }
+        Task { @MainActor in
+            do {
+                var cards: [ContentCard] = []
+                for provider in providers {
+                    if let card = try await contentCard(from: provider) {
+                        cards.append(card)
+                    }
+                }
+                guard !cards.isEmpty else {
+                    model.reportError("Drop plain text, an image, or a content card.")
+                    return
+                }
+                model.addCards(cards, to: sectionID)
+                model.clearError()
+            } catch {
+                model.reportError("Could not read dropped content: \(error.localizedDescription)")
+            }
+        }
+        return true
+    }
+
+    private func contentCard(from provider: NSItemProvider) async throws -> ContentCard? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.json.identifier),
+           let data = try await droppedData(from: provider, type: .json),
+           let card = try? JSONDecoder().decode(ContentCard.self, from: data) {
+            return card
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            guard let data = try await droppedData(from: provider, type: .image),
+                  let image = NSImage(data: data),
+                  let card = pastedImageCard(from: image) else {
+                throw ProductDropError.unreadableImage
+            }
+            return card
+        }
+
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            guard let data = try await droppedData(from: provider, type: .plainText),
+                  let text = String(data: data, encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ProductDropError.unreadableText
+            }
+            return .pasted(text: text)
+        }
+
+        return nil
+    }
+
+    private func droppedData(from provider: NSItemProvider, type: UTType) async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: data)
+                }
+            }
+        }
+    }
+
+    private func pastedImageCard(from image: NSImage) -> ContentCard? {
+        guard let tiffData = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData),
+              let pngData = bitmap.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+        return .pasted(imagePNGData: pngData)
     }
 
     private func chapterAbstractBinding(_ id: UUID) -> Binding<String> {
@@ -1053,6 +1184,20 @@ private func splitSeparatorLabel(_ title: String, compactLayout: Bool) -> some V
     .contentShape(Rectangle())
 }
 
+private enum ProductDropError: LocalizedError {
+    case unreadableImage
+    case unreadableText
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableImage:
+            "The dropped image could not be read."
+        case .unreadableText:
+            "The dropped text could not be read."
+        }
+    }
+}
+
 private struct ProductSectionDestination: Identifiable {
     let id: UUID
     let title: String
@@ -1064,6 +1209,8 @@ private struct ProductCardRow: View {
     let count: Int
     let compactLayout: Bool
     let moveDestinations: [ProductSectionDestination]
+    let renderingHint: ProductContentCard.RenderingHint
+    let updateRenderingHint: (ProductContentCard.RenderingHint) -> Void
     let move: (Int) -> Void
     let moveToSection: (UUID) -> Void
     let remove: () -> Void
@@ -1071,14 +1218,39 @@ private struct ProductCardRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: compactLayout ? 6 : 10) {
             VStack(alignment: .leading, spacing: compactLayout ? 3 : 5) {
-                Text(productCard.card.title)
-                    .font(.headline)
-                    .lineLimit(2)
+                HStack {
+                    Text(productCard.card.title)
+                        .font(.headline)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    Picker(
+                        "Rendering style",
+                        selection: Binding(
+                            get: { renderingHint },
+                            set: updateRenderingHint
+                        )
+                    ) {
+                        ForEach(ProductContentCard.RenderingHint.allCases) { hint in
+                            Text(hint.title).tag(hint)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("Rendering style")
+                }
                 if !productCard.card.context.isEmpty {
                     Text(productCard.card.context)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(compactLayout ? 1 : 2)
+                }
+                if let imageData = productCard.card.pastedImagePNGData,
+                   let image = NSImage(data: imageData) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 180)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Text(productCard.card.content)
                     .font(.callout)

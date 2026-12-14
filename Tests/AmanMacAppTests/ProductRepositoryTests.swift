@@ -25,6 +25,52 @@ final class ProductRepositoryTests: XCTestCase {
         )
     }
 
+    func testRenderingHintsExportNormalCodeAndMultilineQuoteMarkdown() {
+        let normal = ProductContentCard(card: makeCard(id: "normal", title: "Normal"))
+        let code = ProductContentCard(
+            card: makeCard(id: "code", title: "Code", content: "let value = ```"),
+            renderingHint: .code
+        )
+        let quote = ProductContentCard(
+            card: makeCard(id: "quote", title: "Quote", content: "First line\n\nThird line"),
+            renderingHint: .quote
+        )
+        let product = Product(name: "Styles", contentCards: [normal, code, quote])
+
+        XCTAssertTrue(product.consolidatedMarkdown.contains("Content normal"))
+        XCTAssertTrue(product.consolidatedMarkdown.contains("````\nlet value = ```\n````"))
+        XCTAssertTrue(product.consolidatedMarkdown.contains("> First line\n>\n> Third line"))
+    }
+
+    func testLegacyProductCardDefaultsMissingRenderingHintToNormal() throws {
+        let card = ProductContentCard(card: makeCard(id: "legacy", title: "Legacy"))
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(card)) as? [String: Any]
+        )
+        object.removeValue(forKey: "renderingHint")
+        let data = try JSONSerialization.data(withJSONObject: object)
+
+        let decoded = try JSONDecoder().decode(ProductContentCard.self, from: data)
+
+        XCTAssertEqual(decoded.renderingHint, .normal)
+        XCTAssertEqual(decoded, ProductContentCard(id: card.id, card: card.card))
+    }
+
+    func testPastedImageIsPersistedAndIncludedInMarkdownOutput() throws {
+        let imageData = Data([0, 1, 2, 3])
+        let card = ProductContentCard(card: .pasted(imagePNGData: imageData))
+        let product = Product(name: "Pasted image", contentCards: [card])
+        let decoded = try JSONDecoder().decode(
+            Product.self,
+            from: JSONEncoder().encode(product)
+        )
+
+        XCTAssertEqual(decoded, product)
+        XCTAssertTrue(decoded.consolidatedMarkdown.contains(
+            "![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))"
+        ))
+    }
+
     func testLegacyFlatProductDecodesIntoDefaultHierarchy() throws {
         let first = ProductContentCard(card: makeCard(id: "legacy", title: "Legacy card"))
         let productID = UUID()
@@ -294,13 +340,13 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertEqual(product.contentCards, [first, second])
     }
 
-    private func makeCard(id: String, title: String) -> ContentCard {
+    private func makeCard(id: String, title: String, content: String? = nil) -> ContentCard {
         ContentCard(
             id: id,
             origin: .browse,
             title: title,
             context: "Folder",
-            content: "Content \(id)",
+            content: content ?? "Content \(id)",
             citations: [],
             imageName: nil,
             imageAssetIdentifier: nil

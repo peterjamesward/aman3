@@ -9,6 +9,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         case seek
         case ask
         case knowledgeBase
+        case paste
 
         var title: String {
             switch self {
@@ -16,6 +17,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             case .seek: "Seek"
             case .ask: "Ask"
             case .knowledgeBase: "Knowledge Base"
+            case .paste: "Paste"
             }
         }
     }
@@ -60,6 +62,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
     let citations: [Citation]
     let imageName: String?
     let imageAssetIdentifier: String?
+    let pastedImagePNGData: Data?
     let sourceIdentifier: String?
     let searchTerm: String?
     let question: String?
@@ -73,6 +76,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         citations: [Citation],
         imageName: String?,
         imageAssetIdentifier: String?,
+        pastedImagePNGData: Data? = nil,
         sourceIdentifier: String? = nil,
         searchTerm: String? = nil,
         question: String? = nil
@@ -85,6 +89,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         self.citations = citations
         self.imageName = imageName
         self.imageAssetIdentifier = imageAssetIdentifier
+        self.pastedImagePNGData = pastedImagePNGData
         self.sourceIdentifier = sourceIdentifier
         self.searchTerm = searchTerm
         self.question = question
@@ -98,6 +103,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             content,
             imageName ?? "",
             imageAssetIdentifier ?? "",
+            pastedImagePNGData?.base64EncodedString() ?? "",
             sourceIdentifier ?? "",
             searchTerm ?? "",
             question ?? ""
@@ -116,7 +122,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             sourceIdentifier ?? citations.first?.id
         case .knowledgeBase:
             sourceIdentifier ?? id.stripPrefix("knowledge-base:")
-        case .ask:
+        case .ask, .paste:
             sourceIdentifier
         }
     }
@@ -204,6 +210,33 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             imageName: nil,
             imageAssetIdentifier: nil,
             sourceIdentifier: entry.id
+        )
+    }
+
+    static func pasted(text: String) -> ContentCard {
+        ContentCard(
+            id: "paste:\(UUID().uuidString)",
+            origin: .paste,
+            title: "Pasted text",
+            context: "",
+            content: text,
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+    }
+
+    static func pasted(imagePNGData: Data) -> ContentCard {
+        ContentCard(
+            id: "paste:\(UUID().uuidString)",
+            origin: .paste,
+            title: "Pasted image",
+            context: "",
+            content: "",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil,
+            pastedImagePNGData: imagePNGData
         )
     }
 
