@@ -28,6 +28,23 @@ final class AppWindowRegistryTests: XCTestCase {
     }
 
     @MainActor
+    func testQuitSnapshotIncludesOnlyWindowsStillOpenAtTermination() throws {
+        let suiteName = "AppWindowRegistryQuitSnapshot.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(["window-a", "window-b", "already-closed"], forKey: "mainAppWindowIDs")
+        let registry = AppWindowRegistry(defaults: defaults)
+
+        let first = registry.registerWindow(sceneID: "window-a") {}
+        let second = registry.registerWindow(sceneID: "window-b") {}
+        registry.markAppTerminating()
+
+        XCTAssertEqual(first.windowID, "window-a")
+        XCTAssertEqual(second.windowID, "window-b")
+        XCTAssertEqual(defaults.stringArray(forKey: "mainAppWindowIDs"), ["window-a", "window-b"])
+    }
+
+    @MainActor
     func testRegistersAnAdditionalOrphanRecoveryWindow() async throws {
         let suiteName = "AppWindowRegistryOrphans.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -50,6 +67,12 @@ final class AppWindowRegistryTests: XCTestCase {
         let recoveryWindow = registry.registerWindow(sceneID: "recovery-scene") {}
         XCTAssertTrue(recoveryWindow.restoresOrphans)
         XCTAssertNotEqual(recoveryWindow.windowID, restoredWindow.windowID)
+
+        registry.markAppTerminating()
+        XCTAssertEqual(
+            defaults.stringArray(forKey: "mainAppWindowIDs"),
+            [restoredWindow.windowID, recoveryWindow.windowID]
+        )
     }
 
     @MainActor

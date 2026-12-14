@@ -3,28 +3,54 @@ import SwiftUI
 @MainActor
 private final class ProductEditorModel: ObservableObject {
     @Published var productName = ""
-    @Published var contentCards: [ProductContentCard] = []
+    @Published var chapters = ProductEditorModel.initialChapters()
+    @Published var usesSections = false
+    @Published var usesChapters = false
     @Published private(set) var products: [Product] = []
     @Published private(set) var errorMessage: String?
+    @Published private(set) var suggestingAbstractIDs = Set<UUID>()
+    @Published private(set) var abstractSuggestionErrors: [UUID: String] = [:]
 
     private let repository = ProductRepository()
     private var productID: UUID?
     private var savedProduct: Product?
 
+    var contentCards: [ProductContentCard] {
+        chapters.flatMap { $0.sections.flatMap(\.contentCards) }
+    }
+
     var consolidatedMarkdown: String {
-        Product.markdown(for: contentCards)
+        currentProduct.consolidatedMarkdown
     }
 
     var hasUnsavedChanges: Bool {
-        guard let savedProduct else {
+        guard savedProduct != nil else {
             return !productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !contentCards.isEmpty
+                || usesSections
+                || usesChapters
+                || hasEditedEmptyStructure
         }
-        return Product(
-            id: savedProduct.id,
+        return currentProduct != savedProduct
+    }
+
+    private var currentProduct: Product {
+        Product(
+            id: productID ?? UUID(),
             name: productName,
-            contentCards: contentCards
-        ) != savedProduct
+            chapters: chapters,
+            usesSections: usesSections,
+            usesChapters: usesChapters
+        )
+    }
+
+    private var hasEditedEmptyStructure: Bool {
+        guard chapters.count == 1, let chapter = chapters.first,
+              chapter.title == "Chapter 1", chapter.abstract.isEmpty,
+              chapter.sections.count == 1, let section = chapter.sections.first else {
+            return true
+        }
+        return section.title != "Section 1" || !section.abstract.isEmpty
     }
 
     func refreshProducts() {
@@ -44,7 +70,9 @@ private final class ProductEditorModel: ObservableObject {
             productID = product.id
             savedProduct = product
             productName = product.name
-            contentCards = product.contentCards
+            chapters = product.chapters
+            usesSections = product.usesSections
+            usesChapters = product.usesChapters
             errorMessage = nil
         } catch {
             errorMessage = "Could not open the product: \(error.localizedDescription)"
@@ -61,7 +89,9 @@ private final class ProductEditorModel: ObservableObject {
         let product = Product(
             id: productID ?? UUID(),
             name: name,
-            contentCards: contentCards
+            chapters: chapters,
+            usesSections: usesSections,
+            usesChapters: usesChapters
         )
         do {
             try repository.save(product)
@@ -85,27 +115,304 @@ private final class ProductEditorModel: ObservableObject {
         productID = nil
         savedProduct = nil
         productName = ""
-        contentCards = []
+        chapters = Self.initialChapters()
+        usesSections = false
+        usesChapters = false
         errorMessage = nil
     }
 
-    func addCards(_ cards: [ContentCard]) {
-        contentCards.append(contentsOf: cards.map { ProductContentCard(card: $0) })
+    func addCards(_ cards: [ContentCard], to sectionID: UUID? = nil) {
+        guard !cards.isEmpty else { return }
+        if chapters.isEmpty {
+            chapters = Self.initialChapters()
+        }
+        if chapters[chapters.count - 1].sections.isEmpty {
+            chapters[chapters.count - 1].sections.append(
+                ProductSection(title: "Section \(chapters[chapters.count - 1].sections.count + 1)")
+            )
+        }
+        let destinationID: UUID
+        if let sectionID {
+            guard locateSection(sectionID) != nil else { return }
+            destinationID = sectionID
+        } else {
+            guard let lastSectionID = chapters.last?.sections.last?.id else { return }
+            destinationID = lastSectionID
+        }
+
+        var product = currentProduct
+        for card in cards {
+            if let existing = product.contentCards.first(where: { $0.card.id == card.id }) {
+                product.moveCard(existing.id, toSectionID: destinationID)
+            } else if let chapterIndex = product.chapters.firstIndex(where: {
+                $0.sections.contains(where: { $0.id == destinationID })
+            }),
+            let sectionIndex = product.chapters[chapterIndex].sections.firstIndex(where: {
+                $0.id == destinationID
+            }) {
+                product.chapters[chapterIndex].sections[sectionIndex].contentCards
+                    .append(ProductContentCard(card: card))
+            }
+        }
+        chapters = product.chapters
     }
 
     func moveCard(id: UUID, by offset: Int) {
-        guard let index = contentCards.firstIndex(where: { $0.id == id }) else { return }
-        let destination = index + offset
-        guard contentCards.indices.contains(destination) else { return }
-        contentCards.swapAt(index, destination)
+        var product = currentProduct
+        guard product.moveCard(id, by: offset) else { return }
+        chapters = product.chapters
+    }
+
+    func moveCard(id: UUID, toSectionID sectionID: UUID) {
+        var product = currentProduct
+        guard product.moveCard(id, toSectionID: sectionID) else { return }
+        chapters = product.chapters
     }
 
     func removeCard(id: UUID) {
-        contentCards.removeAll { $0.id == id }
+        for chapterIndex in chapters.indices {
+            for sectionIndex in chapters[chapterIndex].sections.indices {
+                chapters[chapterIndex].sections[sectionIndex].contentCards.removeAll { $0.id == id }
+            }
+        }
+    }
+
+    func splitSection(after cardID: UUID) {
+        var product = currentProduct
+        guard product.splitSection(after: cardID) else { return }
+        chapters = product.chapters
+        usesSections = product.usesSections
+    }
+
+    func splitChapter(after cardID: UUID) {
+        var product = currentProduct
+        guard product.splitChapter(after: cardID) else { return }
+        chapters = product.chapters
+        usesSections = product.usesSections
+        usesChapters = product.usesChapters
+    }
+
+    func splitChapter(beforeSectionID sectionID: UUID) {
+        var product = currentProduct
+        guard product.splitChapter(beforeSectionID: sectionID) else { return }
+        chapters = product.chapters
+        usesSections = product.usesSections
+        usesChapters = product.usesChapters
+    }
+
+    func useSections() {
+        usesSections = true
+    }
+
+    func useChapters() {
+        usesSections = true
+        usesChapters = true
+    }
+
+    func addSection(after sectionID: UUID) {
+        var product = currentProduct
+        product.addSection(after: sectionID)
+        chapters = product.chapters
+        usesSections = product.usesSections
+    }
+
+    func addChapter(after chapterID: UUID) {
+        var product = currentProduct
+        product.addChapter(after: chapterID)
+        chapters = product.chapters
+        usesSections = product.usesSections
+        usesChapters = product.usesChapters
+    }
+
+    func removeEmptySection(_ sectionID: UUID) {
+        var product = currentProduct
+        guard product.removeEmptySection(sectionID) else { return }
+        chapters = product.chapters
+    }
+
+    func removeEmptyChapter(_ chapterID: UUID) {
+        var product = currentProduct
+        guard product.removeEmptyChapter(chapterID) else { return }
+        chapters = product.chapters
+    }
+
+    func chapterTitle(_ id: UUID) -> String {
+        chapters.first(where: { $0.id == id })?.title ?? ""
+    }
+
+    func chapterAbstract(_ id: UUID) -> String {
+        chapters.first(where: { $0.id == id })?.abstract ?? ""
+    }
+
+    func updateChapterTitle(_ id: UUID, to value: String) {
+        guard let index = chapters.firstIndex(where: { $0.id == id }) else { return }
+        chapters[index].title = value
+    }
+
+    func updateChapterAbstract(_ id: UUID, to value: String) {
+        guard let index = chapters.firstIndex(where: { $0.id == id }) else { return }
+        chapters[index].abstract = value
+        if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            abstractSuggestionErrors[id] = nil
+        }
+    }
+
+    func sectionTitle(_ id: UUID) -> String {
+        for chapter in chapters {
+            if let section = chapter.sections.first(where: { $0.id == id }) {
+                return section.title
+            }
+        }
+        return ""
+    }
+
+    func sectionAbstract(_ id: UUID) -> String {
+        for chapter in chapters {
+            if let section = chapter.sections.first(where: { $0.id == id }) {
+                return section.abstract
+            }
+        }
+        return ""
+    }
+
+    func updateSectionTitle(_ id: UUID, to value: String) {
+        guard let location = locateSection(id) else { return }
+        chapters[location.chapter].sections[location.section].title = value
+    }
+
+    func updateSectionAbstract(_ id: UUID, to value: String) {
+        guard let location = locateSection(id) else { return }
+        chapters[location.chapter].sections[location.section].abstract = value
+        if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            abstractSuggestionErrors[id] = nil
+        }
+    }
+
+    func suggestChapterAbstract(
+        _ id: UUID,
+        baseURL: String,
+        model: String,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) async {
+        guard let chapter = chapters.first(where: { $0.id == id }),
+              chapter.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        await suggestAbstract(
+            id: id,
+            title: chapter.title,
+            cards: chapter.contentCards,
+            baseURL: baseURL,
+            model: model,
+            contextTokenLimit: contextTokenLimit,
+            outputTokenLimit: outputTokenLimit
+        ) { product, generated in
+            product.setChapterAbstractIfEmpty(generated, for: id)
+        }
+    }
+
+    func suggestSectionAbstract(
+        _ id: UUID,
+        baseURL: String,
+        model: String,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int
+    ) async {
+        guard let location = locateSection(id) else { return }
+        let section = chapters[location.chapter].sections[location.section]
+        guard section.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        await suggestAbstract(
+            id: id,
+            title: section.title,
+            cards: section.contentCards,
+            baseURL: baseURL,
+            model: model,
+            contextTokenLimit: contextTokenLimit,
+            outputTokenLimit: outputTokenLimit
+        ) { product, generated in
+            product.setSectionAbstractIfEmpty(generated, for: id)
+        }
+    }
+
+    func isSuggestingAbstract(_ id: UUID) -> Bool {
+        suggestingAbstractIDs.contains(id)
+    }
+
+    func abstractSuggestionError(_ id: UUID) -> String? {
+        abstractSuggestionErrors[id]
+    }
+
+    func flatIndex(of cardID: UUID) -> Int {
+        contentCards.firstIndex(where: { $0.id == cardID }) ?? 0
     }
 
     func clearError() {
         errorMessage = nil
+    }
+
+    private func suggestAbstract(
+        id: UUID,
+        title: String,
+        cards: [ProductContentCard],
+        baseURL: String,
+        model: String,
+        contextTokenLimit: Int,
+        outputTokenLimit: Int,
+        apply: (inout Product, String) -> Bool
+    ) async {
+        guard !suggestingAbstractIDs.contains(id) else { return }
+        abstractSuggestionErrors[id] = nil
+        suggestingAbstractIDs.insert(id)
+        defer { suggestingAbstractIDs.remove(id) }
+
+        guard !model.isEmpty else {
+            abstractSuggestionErrors[id] = "Choose a model in Settings > Language models to suggest an abstract."
+            return
+        }
+        guard !cards.isEmpty else {
+            abstractSuggestionErrors[id] = "Add content cards before suggesting an abstract."
+            return
+        }
+
+        do {
+            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+            guard connection.models.contains(where: { $0.name == model }) else {
+                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+            }
+            let generated = try await OllamaService.shared.generateProductAbstract(
+                title: title,
+                cards: cards,
+                model: model,
+                baseURL: connection.baseURL,
+                contextTokenLimit: contextTokenLimit,
+                outputTokenLimit: outputTokenLimit
+            )
+            guard !Task.isCancelled else { return }
+            var updatedProduct = currentProduct
+            guard apply(&updatedProduct, generated) else { return }
+            chapters = updatedProduct.chapters
+        } catch {
+            if !Task.isCancelled {
+                abstractSuggestionErrors[id] = error.localizedDescription
+            }
+        }
+    }
+
+    private func locateSection(_ id: UUID) -> (chapter: Int, section: Int)? {
+        for chapterIndex in chapters.indices {
+            if let sectionIndex = chapters[chapterIndex].sections.firstIndex(where: { $0.id == id }) {
+                return (chapterIndex, sectionIndex)
+            }
+        }
+        return nil
+    }
+
+    private static func initialChapters() -> [ProductChapter] {
+        [
+            ProductChapter(
+                title: "Chapter 1",
+                sections: [ProductSection(title: "Section 1")]
+            )
+        ]
     }
 }
 
@@ -119,6 +426,18 @@ struct ProductView: View {
     @State private var isOpenSheetPresented = false
     @State private var isDiscardConfirmationPresented = false
     @State private var pendingAction: PendingAction?
+    @State private var collapsedChapterIDs = Set<UUID>()
+    @State private var collapsedSectionIDs = Set<UUID>()
+    @AppStorage("ollamaURL") private var ollamaURL = ""
+    @AppStorage("ollamaSummarizationModel")
+    private var selectedModel = OllamaModel.preferredSummarizationModelName
+    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
+    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
+    private let compactLayout: Bool
+
+    init(compactLayout: Bool = false) {
+        self.compactLayout = compactLayout
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -149,14 +468,14 @@ struct ProductView: View {
                 .keyboardShortcut("s", modifiers: .command)
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.vertical, compactLayout ? 7 : 12)
 
             Divider()
 
             HSplitView {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Content Cards")
+                        Text("Product Structure")
                             .font(.headline)
                         Spacer()
                         Text(model.contentCards.count.formatted())
@@ -165,38 +484,185 @@ struct ProductView: View {
                             .monospacedDigit()
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, compactLayout ? 6 : 10)
 
                     Divider()
 
-                    Group {
-                        if model.contentCards.isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "rectangle.stack.badge.plus")
-                                    .font(.title2)
-                                    .foregroundStyle(.secondary)
-                                Text("Drop content cards here")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            List {
-                                ForEach(model.contentCards) { productCard in
-                                    let index = model.contentCards.firstIndex { $0.id == productCard.id } ?? 0
-                                    ProductCardRow(
-                                        productCard: productCard,
-                                        index: index,
-                                        count: model.contentCards.count,
-                                        move: { model.moveCard(id: productCard.id, by: $0) },
-                                        remove: { model.removeCard(id: productCard.id) }
-                                    )
-                                    .listRowSeparator(.hidden)
-                                    .listRowInsets(EdgeInsets(top: 5, leading: 8, bottom: 5, trailing: 8))
+                    if !model.usesSections {
+                        ProductHierarchyPrompt(
+                            title: "Use sections",
+                            compactLayout: compactLayout,
+                            action: model.useSections
+                        )
+                        .padding(.horizontal, compactLayout ? 8 : 14)
+                    } else if !model.usesChapters {
+                        ProductHierarchyPrompt(
+                            title: "Use chapters",
+                            compactLayout: compactLayout,
+                            action: model.useChapters
+                        )
+                        .padding(.horizontal, compactLayout ? 8 : 14)
+                    }
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: compactLayout ? 5 : 12) {
+                            ForEach(model.chapters) { chapter in
+                                if model.usesChapters {
+                                    HStack(alignment: .top, spacing: 6) {
+                                        ProductHierarchyHeader(
+                                            level: .chapter,
+                                            title: chapterTitleBinding(chapter.id),
+                                            abstract: chapterAbstractBinding(chapter.id),
+                                            compactLayout: compactLayout,
+                                            isCollapsed: collapsedChapterIDs.contains(chapter.id),
+                                            isSuggestingAbstract: model.isSuggestingAbstract(chapter.id),
+                                            abstractSuggestionError: model.abstractSuggestionError(chapter.id),
+                                            suggestAbstract: {
+                                                await model.suggestChapterAbstract(
+                                                    chapter.id,
+                                                    baseURL: ollamaURL,
+                                                    model: selectedModel,
+                                                    contextTokenLimit: contextTokenLimit,
+                                                    outputTokenLimit: outputTokenLimit
+                                                )
+                                            },
+                                            toggleCollapse: {
+                                                toggleChapter(chapter.id)
+                                            }
+                                        )
+                                        Button {
+                                            model.addChapter(after: chapter.id)
+                                        } label: {
+                                            Image(systemName: "plus")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Add a chapter after this one")
+                                        .accessibilityLabel("Add chapter")
+                                        if chapter.contentCards.isEmpty, model.chapters.count > 1 {
+                                            Button {
+                                                model.removeEmptyChapter(chapter.id)
+                                            } label: {
+                                                Image(systemName: "xmark")
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .help("Remove empty chapter")
+                                            .accessibilityLabel("Remove empty chapter")
+                                        }
+                                    }
+                                }
+
+                                if !collapsedChapterIDs.contains(chapter.id) {
+                                    ForEach(chapter.sections) { section in
+                                        VStack(alignment: .leading, spacing: compactLayout ? 3 : 7) {
+                                            if model.usesSections {
+                                                HStack(alignment: .top, spacing: 6) {
+                                                    ProductHierarchyHeader(
+                                                        level: .section,
+                                                        title: sectionTitleBinding(section.id),
+                                                        abstract: sectionAbstractBinding(section.id),
+                                                        compactLayout: compactLayout,
+                                                        isCollapsed: collapsedSectionIDs.contains(section.id),
+                                                        isSuggestingAbstract: model.isSuggestingAbstract(section.id),
+                                                        abstractSuggestionError: model.abstractSuggestionError(section.id),
+                                                        suggestAbstract: {
+                                                            await model.suggestSectionAbstract(
+                                                                section.id,
+                                                                baseURL: ollamaURL,
+                                                                model: selectedModel,
+                                                                contextTokenLimit: contextTokenLimit,
+                                                                outputTokenLimit: outputTokenLimit
+                                                            )
+                                                        },
+                                                        toggleCollapse: {
+                                                            toggleSection(section.id)
+                                                        }
+                                                    )
+                                                    Button {
+                                                        model.addSection(after: section.id)
+                                                    } label: {
+                                                        Image(systemName: "plus")
+                                                    }
+                                                    .buttonStyle(.borderless)
+                                                    .help("Add a section after this one")
+                                                    .accessibilityLabel("Add section")
+                                                    if section.contentCards.isEmpty, chapter.sections.count > 1 {
+                                                        Button {
+                                                            model.removeEmptySection(section.id)
+                                                        } label: {
+                                                            Image(systemName: "xmark")
+                                                        }
+                                                        .buttonStyle(.borderless)
+                                                        .help("Remove empty section")
+                                                        .accessibilityLabel("Remove empty section")
+                                                    }
+                                                }
+                                            }
+
+                                            if !collapsedSectionIDs.contains(section.id) {
+                                                ForEach(section.contentCards) { productCard in
+                                                    let index = model.flatIndex(of: productCard.id)
+                                                    ProductCardRow(
+                                                        productCard: productCard,
+                                                        index: index,
+                                                        count: model.contentCards.count,
+                                                        compactLayout: compactLayout,
+                                                        moveDestinations: moveDestinations(from: section.id),
+                                                        move: { model.moveCard(id: productCard.id, by: $0) },
+                                                        moveToSection: {
+                                                            model.moveCard(id: productCard.id, toSectionID: $0)
+                                                        },
+                                                        remove: { model.removeCard(id: productCard.id) }
+                                                    )
+
+                                                    if model.usesSections,
+                                                       section.contentCards.last?.id != productCard.id {
+                                                        ProductCardSplitMenu(
+                                                            compactLayout: compactLayout,
+                                                            offersChapter: model.usesChapters,
+                                                            splitSection: { model.splitSection(after: productCard.id) },
+                                                            splitChapter: { model.splitChapter(after: productCard.id) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            if model.usesChapters,
+                                               let sectionIndex = chapter.sections.firstIndex(where: { $0.id == section.id }),
+                                               sectionIndex + 1 < chapter.sections.count {
+                                                ProductChapterBoundary(
+                                                    compactLayout: compactLayout,
+                                                    action: {
+                                                        model.splitChapter(
+                                                            beforeSectionID: chapter.sections[sectionIndex + 1].id
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .dropDestination(for: ContentCard.self) { cards, _ in
+                                            guard !cards.isEmpty else { return false }
+                                            model.addCards(cards, to: section.id)
+                                            return true
+                                        }
+                                    }
                                 }
                             }
-                            .listStyle(.inset)
+
+                            if model.contentCards.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "rectangle.stack.badge.plus")
+                                        .font(.title2)
+                                        .foregroundStyle(.secondary)
+                                    Text("Drop content cards here")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 140)
+                                .contentShape(Rectangle())
+                            }
                         }
+                        .padding(compactLayout ? 8 : 14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .dropDestination(for: ContentCard.self) { cards, _ in
                         guard !cards.isEmpty else { return false }
@@ -204,7 +670,7 @@ struct ProductView: View {
                         return true
                     }
                 }
-                .frame(minWidth: 250, idealWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 250, idealWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
 
                 VStack(spacing: 0) {
                     HStack {
@@ -213,7 +679,7 @@ struct ProductView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, compactLayout ? 6 : 10)
 
                     Divider()
 
@@ -226,7 +692,7 @@ struct ProductView: View {
                             MarkdownAnswerView(markdown: model.consolidatedMarkdown)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                                .padding(16)
+                                .padding(compactLayout ? 10 : 16)
                         }
                     }
                 }
@@ -303,6 +769,65 @@ struct ProductView: View {
         }
     }
 
+    private func chapterTitleBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { model.chapterTitle(id) },
+            set: { model.updateChapterTitle(id, to: $0) }
+        )
+    }
+
+    private func chapterAbstractBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { model.chapterAbstract(id) },
+            set: { model.updateChapterAbstract(id, to: $0) }
+        )
+    }
+
+    private func sectionTitleBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { model.sectionTitle(id) },
+            set: { model.updateSectionTitle(id, to: $0) }
+        )
+    }
+
+    private func sectionAbstractBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { model.sectionAbstract(id) },
+            set: { model.updateSectionAbstract(id, to: $0) }
+        )
+    }
+
+    private func moveDestinations(from sectionID: UUID) -> [ProductSectionDestination] {
+        model.chapters.flatMap { chapter in
+            chapter.sections
+                .filter { $0.id != sectionID }
+                .map { section in
+                    ProductSectionDestination(
+                        id: section.id,
+                        title: model.usesChapters
+                            ? "\(chapter.title) — \(section.title)"
+                            : section.title
+                    )
+                }
+        }
+    }
+
+    private func toggleChapter(_ id: UUID) {
+        if collapsedChapterIDs.contains(id) {
+            collapsedChapterIDs.remove(id)
+        } else {
+            collapsedChapterIDs.insert(id)
+        }
+    }
+
+    private func toggleSection(_ id: UUID) {
+        if collapsedSectionIDs.contains(id) {
+            collapsedSectionIDs.remove(id)
+        } else {
+            collapsedSectionIDs.insert(id)
+        }
+    }
+
     private func request(_ action: PendingAction) {
         guard model.hasUnsavedChanges else {
             perform(action)
@@ -328,16 +853,224 @@ struct ProductView: View {
     }
 }
 
+private enum ProductHierarchyLevel {
+    case chapter
+    case section
+
+    var title: String {
+        switch self {
+        case .chapter: "chapter"
+        case .section: "section"
+        }
+    }
+
+    var titlePlaceholder: String {
+        switch self {
+        case .chapter: "Chapter title"
+        case .section: "Section title"
+        }
+    }
+
+    var abstractPlaceholder: String {
+        switch self {
+        case .chapter: "Add a chapter abstract…"
+        case .section: "Add a section abstract…"
+        }
+    }
+
+    var abstractSuggestionTitle: String {
+        switch self {
+        case .chapter: "Suggest chapter abstract"
+        case .section: "Suggest section abstract"
+        }
+    }
+
+    var titleFont: Font {
+        switch self {
+        case .chapter: .title3.weight(.semibold)
+        case .section: .headline
+        }
+    }
+
+    var indentation: CGFloat {
+        switch self {
+        case .chapter: 0
+        case .section: 14
+        }
+    }
+}
+
+private struct ProductHierarchyHeader: View {
+    let level: ProductHierarchyLevel
+    @Binding var title: String
+    @Binding var abstract: String
+    let compactLayout: Bool
+    let isCollapsed: Bool
+    let isSuggestingAbstract: Bool
+    let abstractSuggestionError: String?
+    let suggestAbstract: () async -> Void
+    let toggleCollapse: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: compactLayout ? 4 : 7) {
+            Button(action: toggleCollapse) {
+                Image(systemName: "triangle.fill")
+                    .font(.system(size: 7))
+                    .rotationEffect(.degrees(isCollapsed ? 90 : 180))
+                    .frame(width: 12, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help(isCollapsed ? "Expand \(level.title)" : "Collapse \(level.title)")
+            .accessibilityLabel(isCollapsed ? "Expand \(level.title)" : "Collapse \(level.title)")
+
+            VStack(alignment: .leading, spacing: compactLayout ? 2 : 5) {
+                TextField(level.titlePlaceholder, text: $title)
+                    .font(level.titleFont)
+                    .textFieldStyle(.plain)
+
+                TextField(level.abstractPlaceholder, text: $abstract, axis: .vertical)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(compactLayout ? 1...2 : 1...4)
+                    .textFieldStyle(.plain)
+
+                if abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        Task { await suggestAbstract() }
+                    } label: {
+                        if isSuggestingAbstract {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Suggesting…")
+                        } else {
+                            Label("Suggest…", systemImage: "sparkles")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(isSuggestingAbstract)
+                    .accessibilityLabel(level.abstractSuggestionTitle)
+                }
+
+                if let abstractSuggestionError {
+                    Text(abstractSuggestionError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, level.indentation)
+        .padding(.vertical, compactLayout ? 3 : 7)
+    }
+}
+
+private struct ProductCardSplitMenu: View {
+    let compactLayout: Bool
+    let offersChapter: Bool
+    let splitSection: () -> Void
+    let splitChapter: () -> Void
+
+    var body: some View {
+        Menu {
+            Button(action: splitSection) {
+                Label("Start a section after this card", systemImage: "rectangle.split.1x2")
+            }
+            if offersChapter {
+                Button(action: splitChapter) {
+                    Label("Start a chapter after this card", systemImage: "book.closed")
+                }
+            }
+        } label: {
+            splitSeparatorLabel("Split here", compactLayout: compactLayout)
+        }
+        .menuStyle(.borderlessButton)
+        .foregroundStyle(.secondary.opacity(0.55))
+        .accessibilityLabel("Split content here")
+    }
+}
+
+private struct ProductHierarchyPrompt: View {
+    let title: String
+    let compactLayout: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Rectangle()
+                    .fill(.quaternary)
+                    .frame(height: 1)
+                Label(title, systemImage: "plus")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Rectangle()
+                    .fill(.quaternary)
+                    .frame(height: 1)
+            }
+            .padding(.vertical, compactLayout ? 2 : 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title == "Use sections"
+            ? "Show section titles and abstracts"
+            : "Show chapter titles and abstracts")
+    }
+}
+
+private struct ProductChapterBoundary: View {
+    let compactLayout: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            splitSeparatorLabel("Split here", compactLayout: compactLayout)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary.opacity(0.55))
+        .accessibilityLabel("Start a new chapter here")
+    }
+}
+
+private func splitSeparatorLabel(_ title: String, compactLayout: Bool) -> some View {
+    HStack(spacing: 8) {
+        Rectangle()
+            .fill(.quaternary)
+            .frame(height: 1)
+        Text(title)
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .fixedSize()
+        Rectangle()
+            .fill(.quaternary)
+            .frame(height: 1)
+    }
+    .padding(.vertical, compactLayout ? 1 : 4)
+    .contentShape(Rectangle())
+}
+
+private struct ProductSectionDestination: Identifiable {
+    let id: UUID
+    let title: String
+}
+
 private struct ProductCardRow: View {
     let productCard: ProductContentCard
     let index: Int
     let count: Int
+    let compactLayout: Bool
+    let moveDestinations: [ProductSectionDestination]
     let move: (Int) -> Void
+    let moveToSection: (UUID) -> Void
     let remove: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
+        HStack(alignment: .top, spacing: compactLayout ? 6 : 10) {
+            VStack(alignment: .leading, spacing: compactLayout ? 3 : 5) {
                 Text(productCard.card.title)
                     .font(.headline)
                     .lineLimit(2)
@@ -345,16 +1078,16 @@ private struct ProductCardRow: View {
                     Text(productCard.card.context)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(compactLayout ? 1 : 2)
                 }
                 Text(productCard.card.content)
                     .font(.callout)
-                    .lineLimit(4)
+                    .lineLimit(compactLayout ? 2 : 4)
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: 5) {
+            VStack(spacing: compactLayout ? 2 : 5) {
                 Button {
                     move(-1)
                 } label: {
@@ -373,6 +1106,20 @@ private struct ProductCardRow: View {
                 .help("Move card down")
                 .accessibilityLabel("Move card down")
 
+                if !moveDestinations.isEmpty {
+                    Menu {
+                        ForEach(moveDestinations) { destination in
+                            Button(destination.title) {
+                                moveToSection(destination.id)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrowshape.turn.up.right")
+                    }
+                    .help("Move card to another section")
+                    .accessibilityLabel("Move card to another section")
+                }
+
                 Button(action: remove) {
                     Image(systemName: "xmark")
                 }
@@ -381,7 +1128,7 @@ private struct ProductCardRow: View {
             }
             .buttonStyle(.borderless)
         }
-        .padding(10)
+        .padding(compactLayout ? 7 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 8))
         .overlay {

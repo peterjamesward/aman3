@@ -21,8 +21,277 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertEqual(try repository.productCount(), 1)
         XCTAssertEqual(
             product.consolidatedMarkdown,
-            "### First\n\n*Folder*\n\nContent first\n\n### Second\n\n*Folder*\n\nContent second"
+            "# First\n\n*Folder*\n\nContent first\n\n# Second\n\n*Folder*\n\nContent second"
         )
+    }
+
+    func testLegacyFlatProductDecodesIntoDefaultHierarchy() throws {
+        let first = ProductContentCard(card: makeCard(id: "legacy", title: "Legacy card"))
+        let productID = UUID()
+        let oldContentCards = try JSONEncoder().encode([first])
+        let legacyObject: [String: Any] = [
+            "id": productID.uuidString,
+            "name": "Legacy",
+            "contentCards": try JSONSerialization.jsonObject(with: oldContentCards)
+        ]
+        let data = try JSONSerialization.data(withJSONObject: legacyObject)
+
+        let product = try JSONDecoder().decode(Product.self, from: data)
+
+        XCTAssertEqual(product.id, productID)
+        XCTAssertEqual(product.contentCards, [first])
+        XCTAssertEqual(product.chapters.count, 1)
+        XCTAssertEqual(product.chapters[0].title, "Chapter 1")
+        XCTAssertEqual(product.chapters[0].sections.count, 1)
+        XCTAssertEqual(product.chapters[0].sections[0].title, "Section 1")
+        XCTAssertFalse(product.usesSections)
+        XCTAssertFalse(product.usesChapters)
+    }
+
+    func testOlderHierarchicalProductInfersVisibleLevels() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(
+                    title: "Opening",
+                    sections: [
+                        ProductSection(title: "Arrival", contentCards: [first]),
+                        ProductSection(title: "Departure", contentCards: [])
+                    ]
+                )
+            ]
+        )
+        var oldObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(product)) as? [String: Any]
+        )
+        oldObject.removeValue(forKey: "usesSections")
+        oldObject.removeValue(forKey: "usesChapters")
+        let data = try JSONSerialization.data(withJSONObject: oldObject)
+
+        let decoded = try JSONDecoder().decode(Product.self, from: data)
+
+        XCTAssertTrue(decoded.usesSections)
+        XCTAssertTrue(decoded.usesChapters)
+        XCTAssertTrue(decoded.consolidatedMarkdown.contains("# Opening"))
+        XCTAssertTrue(decoded.consolidatedMarkdown.contains("## Arrival"))
+    }
+
+    func testSplitSectionKeepsTheCardSequenceAndLeavesAbstractsBlank() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let second = ProductContentCard(card: makeCard(id: "second", title: "Second"))
+        let third = ProductContentCard(card: makeCard(id: "third", title: "Third"))
+        var product = Product(name: "Travel", contentCards: [first, second, third])
+
+        XCTAssertTrue(product.splitSection(after: first.id))
+
+        XCTAssertEqual(product.contentCards, [first, second, third])
+        XCTAssertEqual(product.chapters[0].sections.count, 2)
+        XCTAssertEqual(product.chapters[0].sections[0].contentCards, [first])
+        XCTAssertEqual(product.chapters[0].sections[1].contentCards, [second, third])
+        XCTAssertEqual(product.chapters[0].title, "Chapter 1")
+        XCTAssertEqual(product.chapters[0].abstract, "")
+        XCTAssertEqual(product.chapters[0].sections[0].title, "Section 1")
+        XCTAssertEqual(product.chapters[0].sections[0].abstract, "")
+        XCTAssertEqual(product.chapters[0].sections[1].title, "Section 2")
+        XCTAssertEqual(product.chapters[0].sections[1].abstract, "")
+        XCTAssertTrue(product.usesSections)
+        XCTAssertFalse(product.usesChapters)
+    }
+
+    func testAddingSectionCreatesAnEditableEmptyGroupAfterSelectedSection() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        var product = Product(name: "Travel", contentCards: [first])
+        let originalSection = try XCTUnwrap(product.chapters[0].sections.first)
+
+        product.addSection(after: originalSection.id)
+
+        XCTAssertEqual(product.chapters[0].sections.count, 2)
+        XCTAssertEqual(product.chapters[0].sections[0], originalSection)
+        XCTAssertEqual(product.chapters[0].sections[1].title, "Section 2")
+        XCTAssertTrue(product.chapters[0].sections[1].contentCards.isEmpty)
+        XCTAssertEqual(product.chapters[0].sections[1].abstract, "")
+        XCTAssertTrue(product.usesSections)
+    }
+
+    func testAddingChapterCreatesAnEditableEmptyGroupAfterSelectedChapter() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        var product = Product(name: "Travel", contentCards: [first])
+        let originalChapter = try XCTUnwrap(product.chapters.first)
+
+        product.addChapter(after: originalChapter.id)
+
+        XCTAssertEqual(product.chapters.count, 2)
+        XCTAssertEqual(product.chapters[0], originalChapter)
+        XCTAssertEqual(product.chapters[1].title, "Chapter 2")
+        XCTAssertEqual(product.chapters[1].sections.count, 1)
+        XCTAssertTrue(product.chapters[1].sections[0].contentCards.isEmpty)
+        XCTAssertEqual(product.chapters[1].abstract, "")
+        XCTAssertEqual(product.chapters[1].sections[0].abstract, "")
+        XCTAssertTrue(product.usesSections)
+        XCTAssertTrue(product.usesChapters)
+    }
+
+    func testMovingCardAcrossSectionBoundaryChangesOnlyThatCardOwnership() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let moving = ProductContentCard(card: makeCard(id: "moving", title: "Moving"))
+        let next = ProductContentCard(card: makeCard(id: "next", title: "Next"))
+        let last = ProductContentCard(card: makeCard(id: "last", title: "Last"))
+        let firstSection = ProductSection(title: "First section", contentCards: [first, moving])
+        let secondSection = ProductSection(title: "Second section", contentCards: [next, last])
+        var product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(title: "Chapter", sections: [firstSection, secondSection])
+            ]
+        )
+
+        XCTAssertTrue(product.moveCard(moving.id, by: 1))
+
+        XCTAssertEqual(product.chapters[0].sections[0].contentCards, [first])
+        XCTAssertEqual(product.chapters[0].sections[1].contentCards, [next, moving, last])
+        XCTAssertEqual(product.contentCards, [first, next, moving, last])
+    }
+
+    func testMovingCardToAnotherSectionTransfersOwnership() throws {
+        let card = ProductContentCard(card: makeCard(id: "moving", title: "Moving"))
+        let destination = ProductSection(title: "Destination")
+        var product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(
+                    title: "Chapter",
+                    sections: [
+                        ProductSection(title: "Source", contentCards: [card]),
+                        destination
+                    ]
+                )
+            ]
+        )
+
+        XCTAssertTrue(product.moveCard(card.id, toSectionID: destination.id))
+
+        XCTAssertTrue(product.chapters[0].sections[0].contentCards.isEmpty)
+        XCTAssertEqual(product.chapters[0].sections[1].contentCards, [card])
+    }
+
+    func testEmptySectionsAndChaptersCanBeRemovedButNonemptyGroupsRemain() throws {
+        let card = ProductContentCard(card: makeCard(id: "kept", title: "Kept"))
+        var product = Product(name: "Travel", contentCards: [card])
+        let originalChapter = try XCTUnwrap(product.chapters.first)
+        let originalSection = try XCTUnwrap(originalChapter.sections.first)
+        product.addSection(after: originalSection.id)
+        let emptySection = try XCTUnwrap(product.chapters[0].sections.last)
+        product.addChapter(after: originalChapter.id)
+        let emptyChapter = try XCTUnwrap(product.chapters.first(where: { $0.id != originalChapter.id }))
+
+        XCTAssertTrue(product.removeEmptySection(emptySection.id))
+        XCTAssertFalse(product.removeEmptySection(originalSection.id))
+        XCTAssertTrue(product.removeEmptyChapter(emptyChapter.id))
+        XCTAssertFalse(product.removeEmptyChapter(originalChapter.id))
+        XCTAssertEqual(product.chapters, [originalChapter])
+    }
+
+    func testSplitDoesNotOverwriteManuallyEditedTitlesOrAbstracts() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let second = ProductContentCard(card: makeCard(id: "second", title: "Second"))
+        var product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(
+                    title: "My chapter",
+                    abstract: "Chapter overview",
+                    sections: [
+                        ProductSection(
+                            title: "My section",
+                            abstract: "Section introduction",
+                            contentCards: [first, second]
+                        )
+                    ]
+                )
+            ]
+        )
+
+        XCTAssertTrue(product.splitSection(after: first.id))
+
+        XCTAssertEqual(product.chapters[0].title, "My chapter")
+        XCTAssertEqual(product.chapters[0].abstract, "Chapter overview")
+        XCTAssertEqual(product.chapters[0].sections[0].title, "My section")
+        XCTAssertEqual(product.chapters[0].sections[0].abstract, "Section introduction")
+    }
+
+    func testSuggestedAbstractCanBeAppliedOnlyOnceWithoutOverwritingEdits() throws {
+        let section = ProductSection(title: "Section")
+        let chapter = ProductChapter(title: "Chapter", sections: [section])
+        var product = Product(name: "Travel", chapters: [chapter])
+
+        XCTAssertTrue(product.setSectionAbstractIfEmpty("Generated section", for: section.id))
+        XCTAssertFalse(product.setSectionAbstractIfEmpty("Another suggestion", for: section.id))
+        XCTAssertTrue(product.setChapterAbstractIfEmpty("Generated chapter", for: chapter.id))
+        XCTAssertFalse(product.setChapterAbstractIfEmpty("Another suggestion", for: chapter.id))
+
+        XCTAssertEqual(product.chapters[0].sections[0].abstract, "Generated section")
+        XCTAssertEqual(product.chapters[0].abstract, "Generated chapter")
+
+        product.chapters[0].sections[0].abstract = "User section edit"
+        product.chapters[0].abstract = "User chapter edit"
+        XCTAssertFalse(product.setSectionAbstractIfEmpty("Late result", for: section.id))
+        XCTAssertFalse(product.setChapterAbstractIfEmpty("Late result", for: chapter.id))
+        XCTAssertEqual(product.chapters[0].sections[0].abstract, "User section edit")
+        XCTAssertEqual(product.chapters[0].abstract, "User chapter edit")
+    }
+
+    func testSplitChapterMovesTrailingContentWithoutChangingOrder() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let second = ProductContentCard(card: makeCard(id: "second", title: "Second"))
+        let third = ProductContentCard(card: makeCard(id: "third", title: "Third"))
+        let laterSection = ProductSection(title: "Later", contentCards: [third])
+        var product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(
+                    title: "Original",
+                    sections: [
+                        ProductSection(title: "Opening", contentCards: [first, second]),
+                        laterSection
+                    ]
+                )
+            ]
+        )
+
+        XCTAssertTrue(product.splitChapter(after: first.id))
+
+        XCTAssertEqual(product.contentCards, [first, second, third])
+        XCTAssertEqual(product.chapters.count, 2)
+        XCTAssertEqual(product.chapters[0].sections.flatMap(\.contentCards), [first])
+        XCTAssertEqual(product.chapters[1].sections.flatMap(\.contentCards), [second, third])
+        XCTAssertEqual(product.chapters[1].sections[0].title, "Section 1")
+        XCTAssertEqual(product.chapters[0].abstract, "")
+        XCTAssertEqual(product.chapters[1].abstract, "")
+        XCTAssertTrue(product.chapters.flatMap(\.sections).allSatisfy(\.abstract.isEmpty))
+        XCTAssertEqual(product.chapters[1].sections[1].id, laterSection.id)
+        XCTAssertTrue(product.usesSections)
+        XCTAssertTrue(product.usesChapters)
+    }
+
+    func testSplitChapterAtSectionBoundaryMovesTheRemainingSections() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let second = ProductContentCard(card: makeCard(id: "second", title: "Second"))
+        let opening = ProductSection(title: "Opening", contentCards: [first])
+        let later = ProductSection(title: "Later", contentCards: [second])
+        var product = Product(
+            name: "Travel",
+            chapters: [ProductChapter(title: "Original", sections: [opening, later])]
+        )
+
+        XCTAssertTrue(product.splitChapter(beforeSectionID: later.id))
+
+        XCTAssertEqual(product.chapters.count, 2)
+        XCTAssertEqual(product.chapters[0].sections, [opening])
+        XCTAssertEqual(product.chapters[1].sections, [later])
+        XCTAssertTrue(product.chapters.allSatisfy(\.abstract.isEmpty))
+        XCTAssertTrue(product.chapters.flatMap(\.sections).allSatisfy(\.abstract.isEmpty))
+        XCTAssertEqual(product.contentCards, [first, second])
     }
 
     private func makeCard(id: String, title: String) -> ContentCard {

@@ -100,14 +100,16 @@ final class AppWindowRegistry {
     }
 
     func closeWindow(_ windowID: String) {
-        activeWindowIDs.remove(windowID)
         guard !isTerminating else { return }
+        activeWindowIDs.remove(windowID)
         windowIDs.removeAll { $0 == windowID }
         saveWindowIDs()
     }
 
     func markAppTerminating() {
         isTerminating = true
+        windowIDs = windowIDs.filter { activeWindowIDs.contains($0) }
+        saveWindowIDs()
     }
 
     func finishOrphanRecovery(windowID: String) {

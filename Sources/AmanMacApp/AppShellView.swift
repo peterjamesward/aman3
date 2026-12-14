@@ -241,7 +241,7 @@ struct AppShellView: View {
                         }
 
                         if visitedSections.contains(.product) {
-                            ProductView()
+                            ProductView(compactLayout: isCompactLayout)
                                 .opacity(selection == .product ? 1 : 0)
                                 .allowsHitTesting(selection == .product)
                                 .accessibilityHidden(selection != .product)

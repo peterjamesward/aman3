@@ -83,6 +83,11 @@ struct WindowClosePrompt: NSViewRepresentable {
             }
         }
 
+        func windowWillClose(_ notification: Notification) {
+            AppWindowRegistry.shared.closeWindow(windowID)
+            previousDelegate?.windowWillClose?(notification)
+        }
+
         override func responds(to selector: Selector!) -> Bool {
             super.responds(to: selector) || (previousDelegate?.responds(to: selector) ?? false)
         }

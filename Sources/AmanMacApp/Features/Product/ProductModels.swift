@@ -12,37 +12,414 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
     }
 }
 
+struct ProductSection: Codable, Equatable, Identifiable {
+    let id: UUID
+    var title: String
+    var abstract: String
+    var contentCards: [ProductContentCard]
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        abstract: String = "",
+        contentCards: [ProductContentCard] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.abstract = abstract
+        self.contentCards = contentCards
+    }
+}
+
+struct ProductChapter: Codable, Equatable, Identifiable {
+    let id: UUID
+    var title: String
+    var abstract: String
+    var sections: [ProductSection]
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        abstract: String = "",
+        sections: [ProductSection] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.abstract = abstract
+        self.sections = sections
+    }
+
+    var contentCards: [ProductContentCard] {
+        sections.flatMap(\.contentCards)
+    }
+}
+
 struct Product: Codable, Equatable, Identifiable {
     let id: UUID
     var name: String
-    var contentCards: [ProductContentCard]
+    var chapters: [ProductChapter]
+    var usesSections: Bool
+    var usesChapters: Bool
 
     init(id: UUID = UUID(), name: String, contentCards: [ProductContentCard] = []) {
         self.id = id
         self.name = name
-        self.contentCards = contentCards
+        self.chapters = [
+            ProductChapter(
+                title: "Chapter 1",
+                sections: [ProductSection(title: "Section 1", contentCards: contentCards)]
+            )
+        ]
+        self.usesSections = false
+        self.usesChapters = false
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        chapters: [ProductChapter],
+        usesSections: Bool? = nil,
+        usesChapters: Bool? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.chapters = chapters
+        let inferredChapters = Self.inferredUsesChapters(chapters)
+        self.usesChapters = usesChapters ?? inferredChapters
+        self.usesSections = self.usesChapters
+            || (usesSections ?? Self.inferredUsesSections(chapters))
+    }
+
+    var contentCards: [ProductContentCard] {
+        chapters.flatMap { $0.sections.flatMap(\.contentCards) }
     }
 
     var consolidatedMarkdown: String {
-        Self.markdown(for: contentCards)
+        var blocks: [String] = []
+        for chapter in chapters {
+            guard chapter.sections.contains(where: { !$0.contentCards.isEmpty }) else { continue }
+            if usesChapters {
+                appendHeading(chapter.title, level: 1, to: &blocks)
+                appendAbstract(chapter.abstract, to: &blocks)
+            }
+            for section in chapter.sections {
+                guard !section.contentCards.isEmpty else { continue }
+                if usesSections {
+                    appendHeading(section.title, level: usesChapters ? 2 : 1, to: &blocks)
+                    appendAbstract(section.abstract, to: &blocks)
+                }
+                for productCard in section.contentCards {
+                    let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
+                    appendHeading(productCard.card.title, level: cardHeadingLevel, to: &blocks)
+                    appendContext(productCard.card.context, to: &blocks)
+                    appendAbstract(productCard.card.content, to: &blocks)
+                }
+            }
+        }
+        return blocks.joined(separator: "\n\n")
     }
 
-    static func markdown(for contentCards: [ProductContentCard]) -> String {
-        contentCards.compactMap { productCard in
-            let card = productCard.card
-            var parts: [String] = []
-            if !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parts.append("### \(card.title)")
-            }
-            if !card.context.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parts.append("*\(card.context)*")
-            }
-            if !card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parts.append(card.content)
-            }
-            return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    private static func inferredUsesChapters(_ chapters: [ProductChapter]) -> Bool {
+        chapters.count > 1 || chapters.contains { chapter in
+            chapter.title != "Chapter 1" || !chapter.abstract.isEmpty
         }
-        .joined(separator: "\n\n")
+    }
+
+    private static func inferredUsesSections(_ chapters: [ProductChapter]) -> Bool {
+        chapters.count > 1 || chapters.enumerated().contains { chapterIndex, chapter in
+            chapter.sections.count > 1
+                || chapter.title != "Chapter \(chapterIndex + 1)"
+                || !chapter.abstract.isEmpty
+                || chapter.sections.enumerated().contains { sectionIndex, section in
+                    section.title != "Section \(sectionIndex + 1)" || !section.abstract.isEmpty
+                }
+        }
+    }
+
+    mutating func addSection(after sectionID: UUID) {
+        guard let location = locateSection(sectionID) else { return }
+        let existingTitles = Set(chapters[location.chapter].sections.map(\.title))
+        var number = 1
+        while existingTitles.contains("Section \(number)") {
+            number += 1
+        }
+        chapters[location.chapter].sections.insert(
+            ProductSection(title: "Section \(number)"),
+            at: location.section + 1
+        )
+        usesSections = true
+    }
+
+    mutating func addChapter(after chapterID: UUID) {
+        guard let index = chapters.firstIndex(where: { $0.id == chapterID }) else { return }
+        let existingTitles = Set(chapters.map(\.title))
+        var number = 1
+        while existingTitles.contains("Chapter \(number)") {
+            number += 1
+        }
+        chapters.insert(
+            ProductChapter(
+                title: "Chapter \(number)",
+                sections: [ProductSection(title: "Section 1")]
+            ),
+            at: index + 1
+        )
+        usesSections = true
+        usesChapters = true
+    }
+
+    @discardableResult
+    mutating func setSectionAbstractIfEmpty(_ abstract: String, for sectionID: UUID) -> Bool {
+        guard let location = locateSection(sectionID),
+              chapters[location.chapter].sections[location.section].abstract
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        chapters[location.chapter].sections[location.section].abstract = abstract
+        return true
+    }
+
+    @discardableResult
+    mutating func setChapterAbstractIfEmpty(_ abstract: String, for chapterID: UUID) -> Bool {
+        guard let index = chapters.firstIndex(where: { $0.id == chapterID }),
+              chapters[index].abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        chapters[index].abstract = abstract
+        return true
+    }
+
+    @discardableResult
+    mutating func removeEmptySection(_ sectionID: UUID) -> Bool {
+        guard let location = locateSection(sectionID),
+              chapters[location.chapter].sections.count > 1,
+              chapters[location.chapter].sections[location.section].contentCards.isEmpty else {
+            return false
+        }
+        chapters[location.chapter].sections.remove(at: location.section)
+        return true
+    }
+
+    @discardableResult
+    mutating func removeEmptyChapter(_ chapterID: UUID) -> Bool {
+        guard let index = chapters.firstIndex(where: { $0.id == chapterID }),
+              chapters.count > 1,
+              chapters[index].sections.allSatisfy(\.contentCards.isEmpty) else {
+            return false
+        }
+        chapters.remove(at: index)
+        return true
+    }
+
+    @discardableResult
+    mutating func moveCard(_ cardID: UUID, by offset: Int) -> Bool {
+        guard offset != 0 else { return false }
+        let cards = contentCards
+        guard let sourceIndex = cards.firstIndex(where: { $0.id == cardID }),
+              cards.indices.contains(sourceIndex + offset),
+              let source = locateCard(cardID),
+              let target = locateCard(cards[sourceIndex + offset].id) else {
+            return false
+        }
+
+        if source.chapter == target.chapter, source.section == target.section {
+            chapters[source.chapter].sections[source.section].contentCards
+                .swapAt(source.card, target.card)
+            return true
+        }
+
+        let movedCard = chapters[source.chapter].sections[source.section]
+            .contentCards.remove(at: source.card)
+        guard let updatedTarget = locateCard(cards[sourceIndex + offset].id) else { return false }
+        let insertionIndex = offset < 0 ? updatedTarget.card : updatedTarget.card + 1
+        chapters[updatedTarget.chapter].sections[updatedTarget.section].contentCards
+            .insert(movedCard, at: insertionIndex)
+        return true
+    }
+
+    @discardableResult
+    mutating func moveCard(_ cardID: UUID, toSectionID sectionID: UUID) -> Bool {
+        guard let source = locateCard(cardID),
+              let destination = locateSection(sectionID),
+              source.chapter != destination.chapter || source.section != destination.section else {
+            return false
+        }
+        let movedCard = chapters[source.chapter].sections[source.section].contentCards.remove(at: source.card)
+        guard let updatedDestination = locateSection(sectionID) else { return false }
+        chapters[updatedDestination.chapter].sections[updatedDestination.section].contentCards
+            .append(movedCard)
+        return true
+    }
+
+    @discardableResult
+    mutating func splitSection(after cardID: UUID) -> Bool {
+        guard let location = locateCard(cardID) else { return false }
+        let section = chapters[location.chapter].sections[location.section]
+        let splitIndex = location.card + 1
+        guard splitIndex < section.contentCards.count else { return false }
+
+        let trailingCards = Array(section.contentCards[splitIndex...])
+        var leadingSection = section
+        leadingSection.contentCards = Array(section.contentCards[..<splitIndex])
+        chapters[location.chapter].sections[location.section] = leadingSection
+        let newSection = makeSection(
+            with: trailingCards,
+            number: location.section + 2
+        )
+        chapters[location.chapter].sections.insert(newSection, at: location.section + 1)
+        usesSections = true
+        return true
+    }
+
+    @discardableResult
+    mutating func splitChapter(after cardID: UUID) -> Bool {
+        guard let location = locateCard(cardID) else { return false }
+        let chapter = chapters[location.chapter]
+        let section = chapter.sections[location.section]
+        let splitIndex = location.card + 1
+        let trailingCards = Array(section.contentCards.dropFirst(splitIndex))
+        let followingSections = Array(chapter.sections.dropFirst(location.section + 1))
+        guard !trailingCards.isEmpty || !followingSections.isEmpty else { return false }
+
+        var leftSection = section
+        leftSection.contentCards = Array(section.contentCards.prefix(splitIndex))
+        var leftChapter = chapter
+        leftChapter.sections = Array(chapter.sections.prefix(location.section)) + [leftSection]
+        chapters[location.chapter] = leftChapter
+
+        var newSections = followingSections
+        if !trailingCards.isEmpty {
+            newSections.insert(
+                makeSection(with: trailingCards, number: 1),
+                at: 0
+            )
+        }
+        chapters.insert(
+            makeChapter(with: newSections, number: location.chapter + 2),
+            at: location.chapter + 1
+        )
+        usesSections = true
+        usesChapters = true
+        return true
+    }
+
+    @discardableResult
+    mutating func splitChapter(beforeSectionID sectionID: UUID) -> Bool {
+        guard let chapterIndex = chapters.firstIndex(where: {
+            $0.sections.contains(where: { $0.id == sectionID })
+        }),
+        let sectionIndex = chapters[chapterIndex].sections.firstIndex(where: { $0.id == sectionID }),
+        sectionIndex > 0 else {
+            return false
+        }
+
+        let chapter = chapters[chapterIndex]
+        let trailingSections = Array(chapter.sections.dropFirst(sectionIndex))
+        var leadingChapter = chapter
+        leadingChapter.sections = Array(chapter.sections.prefix(sectionIndex))
+        chapters[chapterIndex] = leadingChapter
+        chapters.insert(
+            makeChapter(with: trailingSections, number: chapterIndex + 2),
+            at: chapterIndex + 1
+        )
+        usesSections = true
+        usesChapters = true
+        return true
+    }
+
+    private func locateCard(_ id: UUID) -> (chapter: Int, section: Int, card: Int)? {
+        for chapterIndex in chapters.indices {
+            for sectionIndex in chapters[chapterIndex].sections.indices {
+                if let cardIndex = chapters[chapterIndex].sections[sectionIndex].contentCards
+                    .firstIndex(where: { $0.id == id }) {
+                    return (chapterIndex, sectionIndex, cardIndex)
+                }
+            }
+        }
+        return nil
+    }
+
+    private func locateSection(_ id: UUID) -> (chapter: Int, section: Int)? {
+        for chapterIndex in chapters.indices {
+            if let sectionIndex = chapters[chapterIndex].sections.firstIndex(where: { $0.id == id }) {
+                return (chapterIndex, sectionIndex)
+            }
+        }
+        return nil
+    }
+
+    private func makeSection(with cards: [ProductContentCard], number: Int) -> ProductSection {
+        ProductSection(
+            title: "Section \(number)",
+            contentCards: cards
+        )
+    }
+
+    private func makeChapter(with sections: [ProductSection], number: Int) -> ProductChapter {
+        return ProductChapter(
+            title: "Chapter \(number)",
+            sections: sections
+        )
+    }
+
+    private func appendHeading(_ title: String, level: Int, to blocks: inout [String]) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        blocks.append("\(String(repeating: "#", count: level)) \(title)")
+    }
+
+    private func appendAbstract(_ abstract: String, to blocks: inout [String]) {
+        let abstract = abstract.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !abstract.isEmpty {
+            blocks.append(abstract)
+        }
+    }
+
+    private func appendContext(_ context: String, to blocks: inout [String]) {
+        let context = context.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !context.isEmpty {
+            blocks.append("*\(context)*")
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case chapters
+        case contentCards
+        case usesSections
+        case usesChapters
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        if let chapters = try container.decodeIfPresent([ProductChapter].self, forKey: .chapters) {
+            self.chapters = chapters
+        } else {
+            let contentCards = try container.decodeIfPresent([ProductContentCard].self, forKey: .contentCards) ?? []
+            chapters = [
+                ProductChapter(
+                    title: "Chapter 1",
+                    sections: [ProductSection(title: "Section 1", contentCards: contentCards)]
+                )
+            ]
+        }
+        let inferredChapters = Self.inferredUsesChapters(chapters)
+        usesChapters = try container.decodeIfPresent(Bool.self, forKey: .usesChapters) ?? inferredChapters
+        let inferredSections = try container.decodeIfPresent(Bool.self, forKey: .usesSections)
+            ?? Self.inferredUsesSections(chapters)
+        usesSections = usesChapters || inferredSections
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(chapters, forKey: .chapters)
+        try container.encode(usesSections, forKey: .usesSections)
+        try container.encode(usesChapters, forKey: .usesChapters)
     }
 }
 
