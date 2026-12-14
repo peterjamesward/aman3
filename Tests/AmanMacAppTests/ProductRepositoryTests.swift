@@ -388,6 +388,29 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertEqual(product.contentCards, [first, next, moving, last])
     }
 
+    func testMovingCardRelativeToAnotherWorksAcrossChapterBoundaries() throws {
+        let first = ProductContentCard(card: makeCard(id: "first", title: "First"))
+        let moving = ProductContentCard(card: makeCard(id: "moving", title: "Moving"))
+        let target = ProductContentCard(card: makeCard(id: "target", title: "Target"))
+        let last = ProductContentCard(card: makeCard(id: "last", title: "Last"))
+        let firstSection = ProductSection(title: "First section", contentCards: [first, moving])
+        let secondSection = ProductSection(title: "Second section", contentCards: [target, last])
+        var product = Product(
+            name: "Travel",
+            chapters: [
+                ProductChapter(title: "Chapter one", sections: [firstSection]),
+                ProductChapter(title: "Chapter two", sections: [secondSection])
+            ]
+        )
+
+        XCTAssertTrue(product.moveCard(moving.id, relativeTo: target.id, after: true))
+
+        XCTAssertEqual(product.contentCards, [first, target, moving, last])
+        XCTAssertEqual(product.chapters[0].sections[0].contentCards, [first])
+        XCTAssertEqual(product.chapters[1].sections[0].contentCards, [target, moving, last])
+        XCTAssertFalse(product.moveCard(moving.id, relativeTo: moving.id, after: true))
+    }
+
     func testMovingCardToAnotherSectionTransfersOwnership() throws {
         let card = ProductContentCard(card: makeCard(id: "moving", title: "Moving"))
         let destination = ProductSection(title: "Destination")

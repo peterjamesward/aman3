@@ -627,6 +627,21 @@ struct Product: Codable, Equatable, Identifiable {
     }
 
     @discardableResult
+    mutating func moveCard(_ cardID: UUID, relativeTo targetCardID: UUID, after: Bool) -> Bool {
+        guard cardID != targetCardID,
+              let source = locateCard(cardID),
+              locateCard(targetCardID) != nil else {
+            return false
+        }
+
+        let movedCard = chapters[source.chapter].sections[source.section].contentCards.remove(at: source.card)
+        guard let target = locateCard(targetCardID) else { return false }
+        let insertionIndex = target.card + (after ? 1 : 0)
+        chapters[target.chapter].sections[target.section].contentCards.insert(movedCard, at: insertionIndex)
+        return true
+    }
+
+    @discardableResult
     mutating func moveCard(_ cardID: UUID, toSectionID sectionID: UUID) -> Bool {
         guard let source = locateCard(cardID),
               let destination = locateSection(sectionID),

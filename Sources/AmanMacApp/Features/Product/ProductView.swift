@@ -202,6 +202,18 @@ private final class ProductEditorModel: ObservableObject {
         chapters = product.chapters
     }
 
+    func moveCard(id: UUID, relativeTo targetID: UUID, after: Bool) -> Bool {
+        var product = currentProduct
+        guard product.moveCard(id, relativeTo: targetID, after: after) else { return false }
+        chapters = product.chapters
+        return true
+    }
+
+    func moveCardToLastSection(id: UUID) {
+        guard let sectionID = chapters.last?.sections.last?.id else { return }
+        moveCard(id: id, toSectionID: sectionID)
+    }
+
     func duplicateCard(id: UUID) {
         var product = currentProduct
         guard product.duplicateCard(id) else { return }
@@ -686,6 +698,13 @@ struct ProductView: View {
                                                         moveToSection: {
                                                             model.moveCard(id: productCard.id, toSectionID: $0)
                                                         },
+                                                        dropCard: {
+                                                            model.moveCard(
+                                                                id: $0,
+                                                                relativeTo: productCard.id,
+                                                                after: $1
+                                                            )
+                                                        },
                                                         remove: { model.removeCard(id: productCard.id) }
                                                     )
 
@@ -920,14 +939,24 @@ struct ProductView: View {
         Task { @MainActor in
             do {
                 var cards: [ContentCard] = []
+                var existingCardIDs: [UUID] = []
                 for provider in providers {
-                    if let card = try await contentCard(from: provider) {
+                    if let id = try await productCardID(from: provider) {
+                        existingCardIDs.append(id)
+                    } else if let card = try await contentCard(from: provider) {
                         cards.append(card)
                     }
                 }
-                guard !cards.isEmpty else {
+                guard !cards.isEmpty || !existingCardIDs.isEmpty else {
                     model.reportError("Drop plain text, an image, or a content card.")
                     return
+                }
+                for id in existingCardIDs {
+                    if let sectionID {
+                        model.moveCard(id: id, toSectionID: sectionID)
+                    } else {
+                        model.moveCardToLastSection(id: id)
+                    }
                 }
                 model.addCards(cards, to: sectionID)
                 model.clearError()
@@ -936,6 +965,17 @@ struct ProductView: View {
             }
         }
         return true
+    }
+
+    private func productCardID(from provider: NSItemProvider) async throws -> UUID? {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+              let data = try await droppedData(from: provider, type: .plainText),
+              let value = String(data: data, encoding: .utf8),
+              let id = ProductCardDragPayload.cardID(from: value),
+              model.contentCards.contains(where: { $0.id == id }) else {
+            return nil
+        }
+        return id
     }
 
     private func contentCard(from provider: NSItemProvider) async throws -> ContentCard? {
@@ -1283,6 +1323,19 @@ private struct ProductSectionDestination: Identifiable {
     let title: String
 }
 
+private enum ProductCardDragPayload {
+    private static let prefix = "aman-product-card:"
+
+    static func identifier(for cardID: UUID) -> String {
+        "\(prefix)\(cardID.uuidString)"
+    }
+
+    static func cardID(from value: String) -> UUID? {
+        guard value.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(value.dropFirst(prefix.count)))
+    }
+}
+
 private struct ProductCardRow: View {
     let productCard: ProductContentCard
     let index: Int
@@ -1294,6 +1347,7 @@ private struct ProductCardRow: View {
     let duplicate: () -> Void
     let move: (Int) -> Void
     let moveToSection: (UUID) -> Void
+    let dropCard: (UUID, Bool) -> Bool
     let remove: () -> Void
 
     var body: some View {
@@ -1399,6 +1453,18 @@ private struct ProductCardRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(.quaternary, lineWidth: 1)
         }
-        .draggable(productCard.card)
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .dropDestination(for: String.self) { values, location in
+                        guard let value = values.first,
+                              let cardID = ProductCardDragPayload.cardID(from: value) else {
+                            return false
+                        }
+                        return dropCard(cardID, location.y >= geometry.size.height / 2)
+                    }
+            }
+        }
+        .draggable(ProductCardDragPayload.identifier(for: productCard.id))
     }
 }
