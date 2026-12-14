@@ -141,6 +141,28 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
+    func showPage(withID pageID: String) async {
+        searchTask?.cancel()
+        do {
+            let page = try await Task.detached(priority: .userInitiated) {
+                try OCRIndexStore().photo(withIdentifier: pageID)
+            }.value
+            guard let page else {
+                errorMessage = "The page for this Content Card is no longer available."
+                return
+            }
+
+            matchingPages = [page]
+            activeSearchQuery = ""
+            searchErrorMessage = nil
+            errorMessage = nil
+            selectedPhotoID = page.id
+            selectedCollectionID = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     var selectedPhoto: OCRSearchDocument? {
         visiblePages.first { $0.id == selectedPhotoID }
     }

@@ -852,6 +852,17 @@ final class OCRIndexStore {
         return try readDocuments(statement)
     }
 
+    func photo(withIdentifier identifier: String) throws -> OCRSearchDocument? {
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos p
+            WHERE p.id = ?
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(identifier, to: statement, at: 1)
+        return try readDocuments(statement).first
+    }
+
     func matchingPhotos(_ query: String, termMode: SearchTermMode = .all) throws -> [OCRSearchDocument] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }

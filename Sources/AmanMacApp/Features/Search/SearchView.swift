@@ -5,9 +5,14 @@ struct SearchView: View {
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
     @Binding var searchTermMode: SearchTermMode
+    @Binding var cardToOpen: ContentCardRoute?
     @StateObject private var model = LibrarySearchModel()
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
+    @State private var lastOpenedCardRouteID: UUID?
+    @State private var pendingCardResultID: String?
+    @State private var restoredSeekCard: ContentCard?
+    @State private var restoredAskCard: ContentCard?
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
@@ -17,11 +22,16 @@ struct SearchView: View {
 
     var body: some View {
         Group {
-            if let errorMessage = model.errorMessage {
+            if let errorMessage = model.errorMessage,
+               visibleRestoredAskCard == nil,
+               visibleRestoredSeekCard == nil {
                 emptyMessage("Search failed", detail: errorMessage)
-            } else if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            } else if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      visibleRestoredAskCard == nil,
+                      visibleRestoredSeekCard == nil {
                 emptyMessage("Search the archive", detail: "Enter keywords recognized in your imported photos.")
-            } else if model.results.isEmpty && !model.isSearching {
+            } else if model.results.isEmpty && !model.isSearching
+                        && visibleRestoredAskCard == nil && visibleRestoredSeekCard == nil {
                 emptyMessage("No matches", detail: "Try different keywords or a shorter query.")
             } else {
                 GeometryReader { geometry in
@@ -69,7 +79,11 @@ struct SearchView: View {
             }
         }
         .onChange(of: model.results.map(\.id)) { _ in
-            if !model.results.contains(where: { $0.id == model.selectedResultID }) {
+            if let pendingCardResultID,
+               model.results.contains(where: { $0.id == pendingCardResultID }) {
+                model.selectedResultID = pendingCardResultID
+                self.pendingCardResultID = nil
+            } else if !model.results.contains(where: { $0.id == model.selectedResultID }) {
                 model.selectedResultID = model.results.first?.id
             }
         }
@@ -84,6 +98,8 @@ struct SearchView: View {
         .onChange(of: searchTermMode) { termMode in
             model.search(searchQuery, matching: termMode)
         }
+        .onAppear(perform: restoreCardRoute)
+        .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             model.refresh()
         }
@@ -184,6 +200,14 @@ struct SearchView: View {
                             if let errorMessage = model.askErrorMessage {
                                 Text(errorMessage)
                                     .foregroundStyle(.red)
+                            } else if let restoredSeekCard = visibleRestoredSeekCard {
+                                ContentCardView(card: restoredSeekCard) {
+                                    MarkdownAnswerView(markdown: restoredSeekCard.content)
+                                }
+                            } else if let restoredAskCard = visibleRestoredAskCard {
+                                ContentCardView(card: restoredAskCard) {
+                                    MarkdownAnswerView(markdown: restoredAskCard.content)
+                                }
                             } else if model.answer.isEmpty {
                                 Text("Your answer will appear here.")
                                     .foregroundStyle(.secondary)
@@ -249,12 +273,26 @@ struct SearchView: View {
             ?? draftingStyleStore.styles.first
     }
 
+    private var visibleRestoredAskCard: ContentCard? {
+        guard let restoredAskCard,
+              restoredAskCard.routeSearchTerm == searchQuery,
+              restoredAskCard.routeQuestion == question else { return nil }
+        return restoredAskCard
+    }
+
+    private var visibleRestoredSeekCard: ContentCard? {
+        guard let restoredSeekCard, restoredSeekCard.routeSearchTerm == searchQuery else { return nil }
+        return restoredSeekCard
+    }
+
     private var selectedDraftingStyle: DraftingStyle? {
         draftingStyleStore.styles.first(where: { $0.id.uuidString == selectedDraftingStyleID })
             ?? defaultDraftingStyle
     }
 
     private func askQuestion() {
+        restoredSeekCard = nil
+        restoredAskCard = nil
         model.ask(
             question,
             using: model.results.map(\.document),
@@ -264,5 +302,25 @@ struct SearchView: View {
             contextTokenLimit: contextTokenLimit,
             outputTokenLimit: outputTokenLimit
         )
+    }
+
+    private func restoreCardRoute() {
+        guard let route = cardToOpen,
+              route.id != lastOpenedCardRouteID,
+              route.card.origin == .seek || route.card.origin == .ask else { return }
+        lastOpenedCardRouteID = route.id
+        let card = route.card
+        pendingCardResultID = card.citations.first?.id
+        searchQuery = card.routeSearchTerm ?? ""
+        if card.origin == .ask {
+            question = card.routeQuestion ?? ""
+            restoredSeekCard = nil
+            restoredAskCard = card
+        } else {
+            question = ""
+            restoredSeekCard = card
+            restoredAskCard = nil
+        }
+        searchRequestID += 1
     }
 }

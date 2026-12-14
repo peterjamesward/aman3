@@ -27,6 +27,8 @@ final class OCRIndexStoreTests: XCTestCase {
             try store.photos(inCollectionIdentifier: "folder-1").map(\.albumPosition),
             [0, 1]
         )
+        XCTAssertEqual(try store.photo(withIdentifier: second.id)?.id, second.id)
+        XCTAssertNil(try store.photo(withIdentifier: "missing-page"))
         XCTAssertEqual(
             try store.summary(),
             LibraryIndexSummary(folderCount: 1, albumCount: 1, imageCount: 2, summarizedPageCount: 0)

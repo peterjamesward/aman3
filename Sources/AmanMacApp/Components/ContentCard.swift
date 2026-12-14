@@ -60,6 +60,35 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
     let citations: [Citation]
     let imageName: String?
     let imageAssetIdentifier: String?
+    let sourceIdentifier: String?
+    let searchTerm: String?
+    let question: String?
+
+    init(
+        id: String,
+        origin: Origin,
+        title: String,
+        context: String,
+        content: String,
+        citations: [Citation],
+        imageName: String?,
+        imageAssetIdentifier: String?,
+        sourceIdentifier: String? = nil,
+        searchTerm: String? = nil,
+        question: String? = nil
+    ) {
+        self.id = id
+        self.origin = origin
+        self.title = title
+        self.context = context
+        self.content = content
+        self.citations = citations
+        self.imageName = imageName
+        self.imageAssetIdentifier = imageAssetIdentifier
+        self.sourceIdentifier = sourceIdentifier
+        self.searchTerm = searchTerm
+        self.question = question
+    }
 
     var deduplicationHash: String {
         let fields = [
@@ -68,7 +97,10 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             context,
             content,
             imageName ?? "",
-            imageAssetIdentifier ?? ""
+            imageAssetIdentifier ?? "",
+            sourceIdentifier ?? "",
+            searchTerm ?? "",
+            question ?? ""
         ] + citations.flatMap {
             [$0.id, $0.title, $0.location, $0.imageName, $0.sourceAssetIdentifier]
         }
@@ -76,6 +108,31 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         return SHA256.hash(data: Data(serializedFields.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
+    }
+
+    var routeSourceIdentifier: String? {
+        switch origin {
+        case .browse, .seek:
+            sourceIdentifier ?? citations.first?.id
+        case .knowledgeBase:
+            sourceIdentifier ?? id.stripPrefix("knowledge-base:")
+        case .ask:
+            sourceIdentifier
+        }
+    }
+
+    var routeSearchTerm: String? {
+        searchTerm ?? contextValue(for: "Search term:")
+    }
+
+    var routeQuestion: String? {
+        question ?? contextValue(for: "Question:")
+    }
+
+    private func contextValue(for label: String) -> String? {
+        guard let line = context.split(separator: "\n", omittingEmptySubsequences: false)
+            .first(where: { $0.hasPrefix(label) }) else { return nil }
+        return line.dropFirst(label.count).trimmingCharacters(in: .whitespaces)
     }
 
     static var transferRepresentation: some TransferRepresentation {
@@ -95,7 +152,8 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             content: page.summaryText ?? page.text,
             citations: [Citation(page: page)],
             imageName: page.imageName,
-            imageAssetIdentifier: page.sourceAssetIdentifier
+            imageAssetIdentifier: page.sourceAssetIdentifier,
+            sourceIdentifier: page.id
         )
     }
 
@@ -109,7 +167,9 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             content: result.snippet,
             citations: [Citation(page: page)],
             imageName: page.imageName,
-            imageAssetIdentifier: page.sourceAssetIdentifier
+            imageAssetIdentifier: page.sourceAssetIdentifier,
+            sourceIdentifier: page.id,
+            searchTerm: searchTerm
         )
     }
 
@@ -127,7 +187,9 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             content: answer,
             citations: citedPages.map(Citation.init(page:)),
             imageName: nil,
-            imageAssetIdentifier: nil
+            imageAssetIdentifier: nil,
+            searchTerm: searchTerm,
+            question: question
         )
     }
 
@@ -140,12 +202,28 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             content: facts,
             citations: entry.citations.map(Citation.init(page:)),
             imageName: nil,
-            imageAssetIdentifier: nil
+            imageAssetIdentifier: nil,
+            sourceIdentifier: entry.id
         )
+    }
+
+}
+
+private extension String {
+    func stripPrefix(_ prefix: String) -> String? {
+        guard hasPrefix(prefix) else { return nil }
+        return String(dropFirst(prefix.count))
     }
 }
 
+struct ContentCardRoute: Identifiable {
+    let id = UUID()
+    let card: ContentCard
+}
+
 struct ContentCardView<Content: View>: View {
+    @Environment(\.parkContentCard) private var parkContentCard
+
     let card: ContentCard
     let content: Content
 
@@ -162,6 +240,14 @@ struct ContentCardView<Content: View>: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                     Spacer()
+                    Button {
+                        parkContentCard(card)
+                    } label: {
+                        Label("Park", systemImage: "tray.and.arrow.down")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Add this card to Card Park")
                     Label("Drag", systemImage: "hand.draw")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -211,5 +297,16 @@ struct ContentCardView<Content: View>: View {
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius))
         .draggable(card)
         .help("Drag this content card to a document")
+    }
+}
+
+private struct ParkContentCardActionKey: EnvironmentKey {
+    static let defaultValue: (ContentCard) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var parkContentCard: (ContentCard) -> Void {
+        get { self[ParkContentCardActionKey.self] }
+        set { self[ParkContentCardActionKey.self] = newValue }
     }
 }

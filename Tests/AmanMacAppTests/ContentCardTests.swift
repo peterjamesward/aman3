@@ -2,6 +2,41 @@ import XCTest
 @testable import AmanMacApp
 
 final class ContentCardTests: XCTestCase {
+    func testLegacyContextRestoresAskRouteAndKnowledgeEntryIdentifier() {
+        let askCard = ContentCard(
+            id: "ask:photos:question",
+            origin: .ask,
+            title: "Answer",
+            context: "Search term: photos\nQuestion: Who is pictured?",
+            content: "A saved answer",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+        let knowledgeCard = ContentCard(
+            id: "knowledge-base:entry-7",
+            origin: .knowledgeBase,
+            title: "Entity",
+            context: "Person",
+            content: "Saved facts",
+            citations: [
+                ContentCard.Citation(
+                    id: "page-1",
+                    title: "Page 1",
+                    location: "Folder › Album",
+                    imageName: "scan-1.jpg",
+                    sourceAssetIdentifier: "asset-1"
+                )
+            ],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+
+        XCTAssertEqual(askCard.routeSearchTerm, "photos")
+        XCTAssertEqual(askCard.routeQuestion, "Who is pictured?")
+        XCTAssertEqual(knowledgeCard.routeSourceIdentifier, "entry-7")
+    }
+
     func testTransferPayloadPreservesContentContextCitationsAndImageReference() throws {
         let citation = ContentCard.Citation(
             id: "page-1",

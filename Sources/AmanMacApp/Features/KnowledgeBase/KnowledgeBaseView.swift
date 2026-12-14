@@ -27,6 +27,7 @@ private final class KnowledgeBaseViewModel: ObservableObject {
 struct KnowledgeBaseView: View {
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
+    @Binding var cardToOpen: ContentCardRoute?
 
     private enum DetailTab: String, CaseIterable, Identifiable {
         case citations = "Citations & Image"
@@ -41,6 +42,9 @@ struct KnowledgeBaseView: View {
     @State private var selectedType = ""
     @State private var selectedDetailTab = DetailTab.citations
     @State private var pendingSearchResultID: String?
+    @State private var pendingCardEntryID: String?
+    @State private var restoredFactsCard: ContentCard?
+    @State private var lastOpenedCardRouteID: UUID?
     @State private var didSearchAllTypesWithoutMatch = false
 
     private var categoryEntries: [KnowledgeBaseEntry] {
@@ -64,23 +68,27 @@ struct KnowledgeBaseView: View {
 
     var body: some View {
         Group {
-            if let errorMessage = model.errorMessage {
+            if let errorMessage = model.errorMessage, restoredFactsCard == nil {
                 Label("Could not load the knowledge base: \(errorMessage)", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .padding(24)
             } else if model.entries.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "books.vertical")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                    Text("No knowledge entries yet")
-                        .font(.title3.weight(.semibold))
-                    Text("Entries will appear here as indexed pages are analyzed with Ollama.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                if let restoredFactsCard {
+                    restoredFactsView(restoredFactsCard)
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "books.vertical")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text("No knowledge entries yet")
+                            .font(.title3.weight(.semibold))
+                        Text("Entries will appear here as indexed pages are analyzed with Ollama.")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
                     entryList
@@ -105,6 +113,15 @@ struct KnowledgeBaseView: View {
                 selectedEntryID = filteredEntries.first?.id
             }
         }
+        .onChange(of: model.entries.map(\.id)) { _ in
+            guard let pendingCardEntryID,
+                  model.entries.contains(where: { $0.id == pendingCardEntryID }) else { return }
+            selectedEntryID = pendingCardEntryID
+            selectedDetailTab = .facts
+            self.pendingCardEntryID = nil
+        }
+        .onAppear(perform: restoreCardRoute)
+        .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
         .onChange(of: searchQuery) { _ in
             didSearchAllTypesWithoutMatch = false
         }
@@ -113,6 +130,23 @@ struct KnowledgeBaseView: View {
         }
         .onChange(of: selectedEntryID) { _ in
             selectedCitationID = selectedEntry?.citations.first?.id
+        }
+    }
+
+    private func restoreCardRoute() {
+        guard let route = cardToOpen,
+              route.id != lastOpenedCardRouteID,
+              route.card.origin == .knowledgeBase,
+              let entryID = route.card.routeSourceIdentifier else { return }
+        lastOpenedCardRouteID = route.id
+        restoredFactsCard = route.card
+        pendingCardEntryID = entryID
+        selectedType = ""
+        searchQuery = ""
+        selectedDetailTab = .facts
+        if model.entries.contains(where: { $0.id == entryID }) {
+            selectedEntryID = entryID
+            pendingCardEntryID = nil
         }
     }
 
@@ -244,7 +278,11 @@ struct KnowledgeBaseView: View {
                 case .citations:
                     citationsAndImage(for: entry)
                 case .facts:
-                    KnowledgeFactsPane(entry: entry)
+                    if let restoredFactsCard, shouldShowRestoredFactsCard(for: entry) {
+                        restoredFactsView(restoredFactsCard)
+                    } else {
+                        KnowledgeFactsPane(entry: entry)
+                    }
                 }
             }
         } else {
@@ -252,6 +290,25 @@ struct KnowledgeBaseView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func shouldShowRestoredFactsCard(for entry: KnowledgeBaseEntry) -> Bool {
+        guard let restoredFactsCard else { return false }
+        return restoredFactsCard.routeSourceIdentifier == entry.id
+            || pendingCardEntryID == restoredFactsCard.routeSourceIdentifier
+    }
+
+    private func restoredFactsView(_ card: ContentCard) -> some View {
+        ContentCardView(card: card) {
+            ScrollView {
+                MarkdownAnswerView(markdown: card.content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(12)
     }
 
     private func citationsAndImage(for entry: KnowledgeBaseEntry) -> some View {

@@ -1,5 +1,4 @@
 import AppKit
-import Photos
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,8 +10,10 @@ struct AppShellView: View {
     @State private var didRestoreParkedCards = false
     @State private var cardParkStorageError: String?
     @State private var isCardParkTargeted = false
-    @State private var selectedParkedCard: ParkedContentCard?
-    @SceneStorage("parkedContentCards") private var parkedCardsData = Data()
+    @State private var cardToOpen: ContentCardRoute?
+    @SceneStorage("cardParkWindowID") private var cardParkWindowID = UUID().uuidString
+    @SceneStorage("parkedContentCards") private var legacyParkedCardsData = Data()
+    private let cardParkStore = ContentCardParkStore()
     @State private var browseSearchQuery = ""
     @State private var browseSearchRequestID = 0
     @State private var searchQuery = ""
@@ -74,6 +75,8 @@ struct AppShellView: View {
 
                         VStack(spacing: 0) {
                             HStack {
+                                Image(systemName: "parkingsign.circle.fill")
+                                    .foregroundStyle(.secondary)
                                 Text("Card Park")
                                     .font(.headline)
                                 Spacer()
@@ -113,7 +116,7 @@ struct AppShellView: View {
                                                 parkedCards.removeAll { $0.id == parkedCard.id }
                                                 saveParkedCards()
                                             } onOpen: {
-                                                selectedParkedCard = parkedCard
+                                                openParkedCard(parkedCard.card)
                                             }
                                         }
                                     }
@@ -121,9 +124,6 @@ struct AppShellView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(
-                                isCardParkTargeted ? Color.accentColor.opacity(0.07) : Color.clear
-                            )
                             .onDrop(of: [UTType.json], isTargeted: $isCardParkTargeted) { providers in
                                 let cardProviders = providers.filter {
                                     $0.hasItemConformingToTypeIdentifier(UTType.json.identifier)
@@ -191,7 +191,8 @@ struct AppShellView: View {
                             BrowseView(
                                 searchQuery: $browseSearchQuery,
                                 searchRequestID: $browseSearchRequestID,
-                                searchTermMode: $searchTermMode
+                                searchTermMode: $searchTermMode,
+                                cardToOpen: $cardToOpen
                             )
                             .opacity(selection == .browse ? 1 : 0)
                             .allowsHitTesting(selection == .browse)
@@ -202,7 +203,8 @@ struct AppShellView: View {
                             SearchView(
                                 searchQuery: $searchQuery,
                                 searchRequestID: $searchRequestID,
-                                searchTermMode: $searchTermMode
+                                searchTermMode: $searchTermMode,
+                                cardToOpen: $cardToOpen
                             )
                             .opacity(selection == .search ? 1 : 0)
                             .allowsHitTesting(selection == .search)
@@ -212,7 +214,8 @@ struct AppShellView: View {
                         if visitedSections.contains(.knowledgeBase) {
                             KnowledgeBaseView(
                                 searchQuery: $knowledgeBaseSearchQuery,
-                                searchRequestID: $knowledgeBaseSearchRequestID
+                                searchRequestID: $knowledgeBaseSearchRequestID,
+                                cardToOpen: $cardToOpen
                             )
                                 .opacity(selection == .knowledgeBase ? 1 : 0)
                                 .allowsHitTesting(selection == .knowledgeBase)
@@ -229,6 +232,7 @@ struct AppShellView: View {
             Divider()
             summaryStatusFooter
         }
+        .environment(\.parkContentCard, parkCard)
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
@@ -254,35 +258,46 @@ struct AppShellView: View {
             restoreParkedCards()
             await checkOllamaAtLaunch()
         }
-        .sheet(item: $selectedParkedCard) { parkedCard in
-            ContentCardDetailView(card: parkedCard.card)
-        }
     }
 
     private func restoreParkedCards() {
         guard !didRestoreParkedCards else { return }
         didRestoreParkedCards = true
-        guard !parkedCardsData.isEmpty else { return }
 
         do {
-            parkedCards = try JSONDecoder().decode([ParkedContentCard].self, from: parkedCardsData)
+            parkedCards = try cardParkStore.load(
+                windowID: cardParkWindowID,
+                legacyData: legacyParkedCardsData
+            )
         } catch {
-            do {
-                let legacyCards = try JSONDecoder().decode([ContentCard].self, from: parkedCardsData)
-                parkedCards = legacyCards.map(ParkedContentCard.init(card:))
-                saveParkedCards()
-            } catch {
-                cardParkStorageError = "Could not restore Card Park: \(error.localizedDescription)"
-            }
+            cardParkStorageError = "Could not restore Card Park: \(error.localizedDescription)"
         }
     }
 
     private func saveParkedCards() {
         do {
-            parkedCardsData = try JSONEncoder().encode(parkedCards)
+            try cardParkStore.save(parkedCards, windowID: cardParkWindowID)
             cardParkStorageError = nil
         } catch {
             cardParkStorageError = "Could not save Card Park: \(error.localizedDescription)"
+        }
+    }
+
+    private func parkCard(_ card: ContentCard) {
+        guard !parkedCards.contains(where: { $0.contentHash == card.deduplicationHash }) else { return }
+        parkedCards.append(ParkedContentCard(card: card))
+        saveParkedCards()
+    }
+
+    private func openParkedCard(_ card: ContentCard) {
+        cardToOpen = ContentCardRoute(card: card)
+        switch card.origin {
+        case .browse:
+            selection = .browse
+        case .seek, .ask:
+            selection = .search
+        case .knowledgeBase:
+            selection = .knowledgeBase
         }
     }
 
@@ -296,11 +311,7 @@ struct AppShellView: View {
 
                 do {
                     let card = try JSONDecoder().decode(ContentCard.self, from: data)
-                    guard !parkedCards.contains(where: { $0.contentHash == card.deduplicationHash }) else {
-                        return
-                    }
-                    parkedCards.append(ParkedContentCard(card: card))
-                    saveParkedCards()
+                    parkCard(card)
                 } catch {
                     cardParkStorageError = "Could not read dropped card: \(error.localizedDescription)"
                 }
@@ -393,33 +404,6 @@ struct AppShellView: View {
         isAlphabetical
             ? AppSection.allCases.sorted { $0.title < $1.title }
             : AppSection.allCases
-    }
-}
-
-private struct ParkedContentCard: Codable, Identifiable {
-    let id: UUID
-    let contentHash: String
-    let card: ContentCard
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case contentHash
-        case card
-    }
-
-    init(card: ContentCard) {
-        self.id = UUID()
-        self.contentHash = card.deduplicationHash
-        self.card = card
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let card = try container.decode(ContentCard.self, forKey: .card)
-        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        self.contentHash = try container.decodeIfPresent(String.self, forKey: .contentHash)
-            ?? card.deduplicationHash
-        self.card = card
     }
 }
 
@@ -555,111 +539,24 @@ private struct CardParkRow: View {
             RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius)
                 .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1)
         }
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.white)
+                .frame(width: 2)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white)
+                .frame(height: 2)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.white)
+                .frame(height: 1)
+        }
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius))
         .draggable(card)
         .onTapGesture(count: 2, perform: onOpen)
         .help("Double-click to open or drag this card from Card Park")
-    }
-}
-
-private struct ContentCardDetailView: View {
-    let card: ContentCard
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(card.origin.title, systemImage: "rectangle.stack")
-                    .font(.headline)
-                Spacer()
-                Button("Close") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-
-            ContentCardView(card: card) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let imageAssetIdentifier = card.imageAssetIdentifier {
-                            ParkedCardImagePreview(assetIdentifier: imageAssetIdentifier)
-                        }
-                        MarkdownAnswerView(markdown: card.content)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
-                    .padding(12)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .padding(20)
-        .frame(minWidth: 480, minHeight: 360)
-    }
-}
-
-@MainActor
-private final class ParkedCardImageModel: ObservableObject {
-    @Published private(set) var image: NSImage?
-    @Published private(set) var errorMessage: String?
-
-    func load(assetIdentifier: String) async {
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetIdentifier], options: nil)
-        guard let asset = assets.firstObject else {
-            errorMessage = "The source image is no longer available in Photos."
-            return
-        }
-
-        await withCheckedContinuation { continuation in
-            let options = PHImageRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.deliveryMode = .highQualityFormat
-            options.resizeMode = .fast
-
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: CGSize(width: 1600, height: 1600),
-                contentMode: .aspectFit,
-                options: options
-            ) { [weak self] image, info in
-                if info?[PHImageResultIsDegradedKey] as? Bool == true { return }
-                Task { @MainActor in
-                    if let error = info?[PHImageErrorKey] as? Error {
-                        self?.errorMessage = error.localizedDescription
-                    } else if let image {
-                        self?.image = image
-                    } else {
-                        self?.errorMessage = "Photos could not provide this image."
-                    }
-                    continuation.resume()
-                }
-            }
-        }
-    }
-}
-
-private struct ParkedCardImagePreview: View {
-    let assetIdentifier: String
-    @StateObject private var model = ParkedCardImageModel()
-
-    var body: some View {
-        Group {
-            if let image = model.image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: 360)
-            } else if let errorMessage = model.errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                ProgressView("Loading image…")
-                    .frame(maxWidth: .infinity, minHeight: 120)
-            }
-        }
-        .task(id: assetIdentifier) {
-            await model.load(assetIdentifier: assetIdentifier)
-        }
     }
 }
