@@ -1,10 +1,76 @@
 import Foundation
+import CryptoKit
+
+enum ProductArchiveBibliography {
+    struct Reference: Hashable, Identifiable {
+        let key: String
+        let albumTitle: String
+        let location: String
+
+        var id: String { key }
+    }
+
+    static func references(for product: Product) -> [Reference] {
+        references(for: product.contentCards.flatMap(\.card.citations))
+    }
+
+    static func references(for citations: [ContentCard.Citation]) -> [Reference] {
+        var referencesByKey: [String: Reference] = [:]
+        for citation in citations {
+            let location = citation.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            let albumTitle = citation.albumTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .nonEmptyCitationValue
+                ?? location.split(separator: "›").last.map(String.init)?.nonEmptyCitationValue
+                ?? "Unknown archive folder"
+            let archiveLocation = location.isEmpty ? albumTitle : location
+            let identity = "\(albumTitle.lowercased())\u{0}\(archiveLocation.lowercased())"
+            let digest = SHA256.hash(data: Data(identity.utf8))
+                .prefix(6)
+                .map { String(format: "%02x", $0) }
+                .joined()
+            let key = "archive-\(slug(albumTitle))-\(digest)"
+            referencesByKey[key] = Reference(
+                key: key,
+                albumTitle: albumTitle,
+                location: archiveLocation
+            )
+        }
+        return referencesByKey.values.sorted {
+            $0.location.localizedStandardCompare($1.location) == .orderedAscending
+        }
+    }
+
+    private static func slug(_ value: String) -> String {
+        let folded = value
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+        var result = ""
+        var previousWasSeparator = true
+        for scalar in folded.unicodeScalars {
+            if scalar.isASCII && CharacterSet.alphanumerics.contains(scalar) {
+                result.unicodeScalars.append(scalar)
+                previousWasSeparator = false
+            } else if !previousWasSeparator {
+                result.append("-")
+                previousWasSeparator = true
+            }
+        }
+        while result.last == "-" {
+            result.removeLast()
+        }
+        return result.isEmpty ? "album" : result
+    }
+}
 
 struct ProductContentCard: Codable, Equatable, Identifiable {
     enum RenderingHint: String, Codable, CaseIterable, Identifiable {
         case normal
         case code
         case quote
+        case callout
+        case admonition
+        case sidebar
+        case marginNote
 
         var id: String { rawValue }
 
@@ -13,6 +79,10 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
             case .normal: "Normal"
             case .code: "Code"
             case .quote: "Quote"
+            case .callout: "Callout"
+            case .admonition: "Admonition"
+            case .sidebar: "Sidebar"
+            case .marginNote: "Margin note"
             }
         }
 
@@ -21,10 +91,23 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
             case .normal: "text.alignleft"
             case .code: "chevron.left.forwardslash.chevron.right"
             case .quote: "text.quote"
+            case .callout: "lightbulb"
+            case .admonition: "exclamationmark.bubble"
+            case .sidebar: "rectangle.rightthird.inset.filled"
+            case .marginNote: "text.alignright"
             }
         }
 
-        func render(_ content: String) -> String {
+        var usesDirectiveTitle: Bool {
+            switch self {
+            case .callout, .admonition, .sidebar, .marginNote:
+                true
+            case .normal, .code, .quote:
+                false
+            }
+        }
+
+        func render(_ content: String, title: String = "") -> String {
             guard !content.isEmpty else { return "" }
             switch self {
             case .normal:
@@ -50,7 +133,38 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
                     .components(separatedBy: .newlines)
                     .map { $0.isEmpty ? ">" : "> \($0)" }
                     .joined(separator: "\n")
+            case .callout:
+                return renderDirective("note", title: title, content: content)
+            case .admonition:
+                return renderDirective("admonition", title: title, content: content)
+            case .sidebar:
+                return renderDirective("sidebar", title: title, content: content)
+            case .marginNote:
+                return renderDirective("margin", title: title, content: content)
             }
+        }
+
+        private func renderDirective(_ name: String, title: String, content: String) -> String {
+            let longestColonRun = content
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map { line in
+                    line.reduce(into: (current: 0, longest: 0)) { run, character in
+                        if character == ":" {
+                            run.current += 1
+                            run.longest = max(run.longest, run.current)
+                        } else {
+                            run.current = 0
+                        }
+                    }.longest
+                }
+                .max() ?? 0
+            let fence = String(repeating: ":", count: max(3, longestColonRun + 1))
+            let argument = title
+                .components(separatedBy: .newlines)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let titleSuffix = argument.isEmpty ? "" : " \(argument)"
+            return "\(fence){\(name)}\(titleSuffix)\n\(content)\n\(fence)"
         }
     }
 
@@ -76,7 +190,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         if let imageData = card.pastedImagePNGData {
             blocks.append("![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))")
         }
-        let renderedContent = renderingHint.render(card.content)
+        let renderedContent = renderingHint.render(card.content, title: card.title)
         if !renderedContent.isEmpty {
             blocks.append(renderedContent)
         }
@@ -291,7 +405,8 @@ struct Product: Codable, Equatable, Identifiable {
 
     func consolidatedMarkdown(
         citationLocality: ProductCitationLocality,
-        citationDetailLevel: ProductCitationDetailLevel
+        citationDetailLevel: ProductCitationDetailLevel,
+        useBibTeXCitations: Bool = false
     ) -> String {
         var blocks: [String] = []
         var footnotes = ProductCitationFootnotes()
@@ -315,10 +430,18 @@ struct Product: Codable, Equatable, Identifiable {
                 for productCard in section.contentCards {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
                     var cardBlocks: [String] = []
-                    appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    if !productCard.renderingHint.usesDirectiveTitle
+                        || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    }
                     appendContext(productCard.card.context, to: &cardBlocks)
                     appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
-                    if citationLocality == .block {
+                    if useBibTeXCitations {
+                        let references = ProductArchiveBibliography.references(for: productCard.card.citations)
+                        if !references.isEmpty {
+                            cardBlocks.append(references.map { "[@\($0.key)]" }.joined(separator: " "))
+                        }
+                    } else if citationLocality == .block {
                         let citations = uniqueCitationTexts(
                             productCard.card.citations,
                             detailLevel: citationDetailLevel

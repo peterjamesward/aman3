@@ -8,6 +8,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case storage
     case languageModels
     case diagrams
+    case myst
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .storage: "Storage"
         case .languageModels: "Language models"
         case .diagrams: "Diagrams"
+        case .myst: "MyST"
         }
     }
 
@@ -32,6 +34,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .storage: "externaldrive"
         case .languageModels: "cpu"
         case .diagrams: "arrow.triangle.branch"
+        case .myst: "book.closed"
         }
     }
 }
@@ -66,6 +69,8 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage("compactLayout") private var compactLayout = false
     @AppStorage("sortViewsAlphabetically") private var sortViewsAlphabetically = false
+    @AppStorage("mystExportBibTeX") private var mystExportBibTeX = false
+    @AppStorage("mystAuthorName") private var mystAuthorName = ""
     @State private var isDeleteConfirmationPresented = false
     @State private var isDeletingPhotoData = false
     @State private var storageError: String?
@@ -192,6 +197,18 @@ struct SettingsView: View {
             LanguageModelsSettingsView()
         case .diagrams:
             DiagramsSettingsView()
+        case .myst:
+            Form {
+                Section("Product exports") {
+                    TextField("Author's name", text: $mystAuthorName)
+                    Toggle("Include BibTeX archive references", isOn: $mystExportBibTeX)
+                    Text("This name is included in exported MyST project metadata. BibTeX archive entries continue to leave each source's author and publication date unspecified.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .padding(24)
         }
     }
 
