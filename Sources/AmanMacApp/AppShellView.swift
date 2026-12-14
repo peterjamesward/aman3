@@ -562,7 +562,7 @@ private struct CardParkRow: View {
     }
 
     private var contentFragment: String {
-        let fragment = card.content.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let fragment = card.displayContent.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !fragment.isEmpty {
             return String(fragment.prefix(110))
         }
@@ -602,16 +602,30 @@ private struct CardParkRow: View {
                 .accessibilityLabel("Remove \(card.title) from Card Park")
             }
 
-            Text(contextTitle)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !card.context.isEmpty, card.context != card.title {
+            if card.origin == .knowledgeBase || card.origin == .ask || card.origin == .browse {
                 Text(card.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !card.context.isEmpty, card.context != card.title {
+                    Text(card.context)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(card.origin == .knowledgeBase ? 1 : 2)
+                }
+            } else {
+                Text(contextTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !card.context.isEmpty, card.context != card.title {
+                    Text(card.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
             Text(contentFragment)

@@ -106,6 +106,7 @@ struct SearchView: View {
         }
         .onChange(of: cardToOpen?.id) { _ in _ = restoreCardRoute() }
         .onChange(of: question) { _ in persistCurrentOpenCard() }
+        .onChange(of: model.answerTitle) { _ in persistCurrentOpenCard() }
         .onChange(of: model.answer) { _ in persistCurrentOpenCard() }
         .onChange(of: model.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
@@ -223,6 +224,7 @@ struct SearchView: View {
                                 ContentCardView(
                                     card: .ask(
                                         answer: model.answer,
+                                        title: model.answerTitle,
                                         searchTerm: model.activeQuery,
                                         question: question,
                                         citedPages: model.citedPages.map(\.page)
@@ -344,6 +346,7 @@ struct SearchView: View {
                 .search,
                 .ask(
                     answer: model.answer,
+                    title: model.answerTitle,
                     searchTerm: model.activeQuery,
                     question: question,
                     citedPages: model.citedPages.map(\.page)

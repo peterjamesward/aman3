@@ -301,7 +301,7 @@ struct KnowledgeBaseView: View {
     private func restoredFactsView(_ card: ContentCard) -> some View {
         ContentCardView(card: card) {
             ScrollView {
-                MarkdownAnswerView(markdown: card.content)
+                MarkdownAnswerView(markdown: card.displayContent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding(12)
@@ -443,10 +443,11 @@ private struct KnowledgeFactsPane: View {
                         .foregroundStyle(.secondary)
                 }
             } else if let facts = model.facts {
-                ContentCardView(card: .knowledgeBase(entry: entry, facts: facts)) {
+                let card = ContentCard.knowledgeBase(entry: entry, facts: facts)
+                ContentCardView(card: card) {
                     VStack(spacing: 0) {
                         ScrollView {
-                            MarkdownAnswerView(markdown: facts)
+                            MarkdownAnswerView(markdown: card.displayContent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
                                 .padding(12)
