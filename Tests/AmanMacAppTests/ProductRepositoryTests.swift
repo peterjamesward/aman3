@@ -42,6 +42,52 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertTrue(product.consolidatedMarkdown.contains("> First line\n>\n> Third line"))
     }
 
+    func testMySTRenderingHintsExportCalloutsAdmonitionsSidebarsAndMarginNotes() throws {
+        let callout = ProductContentCard(
+            card: makeCard(id: "callout", title: "Callout title"),
+            renderingHint: .callout
+        )
+        let admonition = ProductContentCard(
+            card: makeCard(id: "admonition", title: "Admonition title"),
+            renderingHint: .admonition
+        )
+        let sidebar = ProductContentCard(
+            card: makeCard(id: "sidebar", title: "Sidebar title"),
+            renderingHint: .sidebar
+        )
+        let marginNote = ProductContentCard(
+            card: makeCard(id: "margin", title: "Margin title", content: "First line\n:::\nLast line"),
+            renderingHint: .marginNote
+        )
+        let product = Product(
+            name: "MyST styles",
+            contentCards: [callout, admonition, sidebar, marginNote]
+        )
+
+        let markdown = product.consolidatedMarkdown
+        let roundTripped = try JSONDecoder().decode(
+            ProductContentCard.self,
+            from: JSONEncoder().encode(marginNote)
+        )
+        let emptyCallout = Product(
+            name: "Empty callout",
+            contentCards: [
+                ProductContentCard(
+                    card: makeCard(id: "empty", title: "Empty callout", content: ""),
+                    renderingHint: .callout
+                )
+            ]
+        )
+
+        XCTAssertTrue(markdown.contains(":::{note} Callout title\nContent callout\n:::"))
+        XCTAssertTrue(markdown.contains(":::{admonition} Admonition title\nContent admonition\n:::"))
+        XCTAssertTrue(markdown.contains(":::{sidebar} Sidebar title\nContent sidebar\n:::"))
+        XCTAssertTrue(markdown.contains("::::{margin} Margin title\nFirst line\n:::\nLast line\n::::"))
+        XCTAssertFalse(markdown.contains("# Callout title"))
+        XCTAssertEqual(roundTripped, marginNote)
+        XCTAssertTrue(emptyCallout.consolidatedMarkdown.contains("# Empty callout"))
+    }
+
     func testCitationLocalitiesCoalesceAtTheSelectedDocumentScope() {
         let citation = makeCitation(id: "source", title: "Record", album: "Family album")
         let first = ProductContentCard(card: makeCard(id: "first", title: "First", citations: [citation]))

@@ -118,6 +118,21 @@ private final class ProductEditorModel: ObservableObject {
         }
     }
 
+    func exportMySTProject(to parentDirectoryURL: URL) -> URL? {
+        do {
+            let projectURL = try ProductMySTExporter.export(
+                product: currentProduct,
+                markdown: consolidatedMarkdown,
+                to: parentDirectoryURL
+            )
+            errorMessage = nil
+            return projectURL
+        } catch {
+            errorMessage = "Could not export the MyST project: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
     func startNewProduct() {
         productID = nil
         savedProduct = nil
@@ -496,6 +511,12 @@ struct ProductView: View {
                 }
                 .disabled(model.productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut("s", modifiers: .command)
+
+                Button(action: exportMySTProject) {
+                    Label("Export MyST…", systemImage: "square.and.arrow.up")
+                }
+                .disabled(model.productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help("Export this Product as a MyST book project")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, compactLayout ? 7 : 12)
@@ -831,6 +852,20 @@ struct ProductView: View {
             get: { model.chapterTitle(id) },
             set: { model.updateChapterTitle(id, to: $0) }
         )
+    }
+
+    private func exportMySTProject() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Export Here"
+        panel.message = "A new MyST project folder will be created inside the selected folder."
+        guard panel.runModal() == .OK, let parentDirectoryURL = panel.url else { return }
+        if let projectURL = model.exportMySTProject(to: parentDirectoryURL) {
+            NSWorkspace.shared.activateFileViewerSelecting([projectURL])
+        }
     }
 
     private func pasteFromClipboard() {

@@ -5,6 +5,10 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         case normal
         case code
         case quote
+        case callout
+        case admonition
+        case sidebar
+        case marginNote
 
         var id: String { rawValue }
 
@@ -13,6 +17,10 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
             case .normal: "Normal"
             case .code: "Code"
             case .quote: "Quote"
+            case .callout: "Callout"
+            case .admonition: "Admonition"
+            case .sidebar: "Sidebar"
+            case .marginNote: "Margin note"
             }
         }
 
@@ -21,10 +29,23 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
             case .normal: "text.alignleft"
             case .code: "chevron.left.forwardslash.chevron.right"
             case .quote: "text.quote"
+            case .callout: "lightbulb"
+            case .admonition: "exclamationmark.bubble"
+            case .sidebar: "rectangle.rightthird.inset.filled"
+            case .marginNote: "text.alignright"
             }
         }
 
-        func render(_ content: String) -> String {
+        var usesDirectiveTitle: Bool {
+            switch self {
+            case .callout, .admonition, .sidebar, .marginNote:
+                true
+            case .normal, .code, .quote:
+                false
+            }
+        }
+
+        func render(_ content: String, title: String = "") -> String {
             guard !content.isEmpty else { return "" }
             switch self {
             case .normal:
@@ -50,7 +71,38 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
                     .components(separatedBy: .newlines)
                     .map { $0.isEmpty ? ">" : "> \($0)" }
                     .joined(separator: "\n")
+            case .callout:
+                return renderDirective("note", title: title, content: content)
+            case .admonition:
+                return renderDirective("admonition", title: title, content: content)
+            case .sidebar:
+                return renderDirective("sidebar", title: title, content: content)
+            case .marginNote:
+                return renderDirective("margin", title: title, content: content)
             }
+        }
+
+        private func renderDirective(_ name: String, title: String, content: String) -> String {
+            let longestColonRun = content
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map { line in
+                    line.reduce(into: (current: 0, longest: 0)) { run, character in
+                        if character == ":" {
+                            run.current += 1
+                            run.longest = max(run.longest, run.current)
+                        } else {
+                            run.current = 0
+                        }
+                    }.longest
+                }
+                .max() ?? 0
+            let fence = String(repeating: ":", count: max(3, longestColonRun + 1))
+            let argument = title
+                .components(separatedBy: .newlines)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let titleSuffix = argument.isEmpty ? "" : " \(argument)"
+            return "\(fence){\(name)}\(titleSuffix)\n\(content)\n\(fence)"
         }
     }
 
@@ -76,7 +128,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         if let imageData = card.pastedImagePNGData {
             blocks.append("![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))")
         }
-        let renderedContent = renderingHint.render(card.content)
+        let renderedContent = renderingHint.render(card.content, title: card.title)
         if !renderedContent.isEmpty {
             blocks.append(renderedContent)
         }
@@ -315,7 +367,10 @@ struct Product: Codable, Equatable, Identifiable {
                 for productCard in section.contentCards {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
                     var cardBlocks: [String] = []
-                    appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    if !productCard.renderingHint.usesDirectiveTitle
+                        || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
+                    }
                     appendContext(productCard.card.context, to: &cardBlocks)
                     appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
                     if citationLocality == .block {
