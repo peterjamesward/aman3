@@ -1,12 +1,14 @@
 import SwiftUI
+import AppKit
 
 @main
 struct AmanMacApp: App {
+    @NSApplicationDelegateAdaptor(AppWindowAppDelegate.self) private var appDelegate
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
 
     var body: some Scene {
-        WindowGroup {
-            AppShellView()
+        WindowGroup(id: MainAppWindow.windowGroupID) {
+            MainAppWindow()
                 .frame(minWidth: 850, minHeight: 560)
                 .navigationTitle("Aman")
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
@@ -48,4 +50,11 @@ struct AmanMacApp: App {
 
 extension Notification.Name {
     static let toggleViewsSidebar = Notification.Name("toggleViewsSidebar")
+}
+
+private final class AppWindowAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AppWindowRegistry.shared.markAppTerminating()
+        return .terminateNow
+    }
 }

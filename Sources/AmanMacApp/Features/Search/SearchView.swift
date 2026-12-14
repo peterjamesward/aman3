@@ -7,6 +7,7 @@ struct SearchView: View {
     @Binding var searchTermMode: SearchTermMode
     @Binding var cardToOpen: ContentCardRoute?
     @StateObject private var model = LibrarySearchModel()
+    @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
     @State private var lastOpenedCardRouteID: UUID?
@@ -91,6 +92,7 @@ struct SearchView: View {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 model.search("", matching: searchTermMode)
             }
+            persistCurrentOpenCard()
         }
         .onChange(of: searchRequestID) { _ in
             model.search(searchQuery, matching: searchTermMode)
@@ -98,8 +100,15 @@ struct SearchView: View {
         .onChange(of: searchTermMode) { termMode in
             model.search(searchQuery, matching: termMode)
         }
-        .onAppear(perform: restoreCardRoute)
-        .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
+        .onAppear {
+            if !restoreCardRoute() {
+                persistCurrentOpenCard()
+            }
+        }
+        .onChange(of: cardToOpen?.id) { _ in _ = restoreCardRoute() }
+        .onChange(of: question) { _ in persistCurrentOpenCard() }
+        .onChange(of: model.answer) { _ in persistCurrentOpenCard() }
+        .onChange(of: model.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             model.refresh()
         }
@@ -293,6 +302,7 @@ struct SearchView: View {
     private func askQuestion() {
         restoredSeekCard = nil
         restoredAskCard = nil
+        updateOpenContentCard(.search, nil)
         model.ask(
             question,
             using: model.results.map(\.document),
@@ -304,10 +314,11 @@ struct SearchView: View {
         )
     }
 
-    private func restoreCardRoute() {
+    @discardableResult
+    private func restoreCardRoute() -> Bool {
         guard let route = cardToOpen,
               route.id != lastOpenedCardRouteID,
-              route.card.origin == .seek || route.card.origin == .ask else { return }
+              route.card.origin == .seek || route.card.origin == .ask else { return false }
         lastOpenedCardRouteID = route.id
         let card = route.card
         pendingCardResultID = card.citations.first?.id
@@ -321,6 +332,26 @@ struct SearchView: View {
             restoredSeekCard = card
             restoredAskCard = nil
         }
+        updateOpenContentCard(.search, card)
         searchRequestID += 1
+        return true
+    }
+
+    private func persistCurrentOpenCard() {
+        if let card = visibleRestoredAskCard ?? visibleRestoredSeekCard {
+            updateOpenContentCard(.search, card)
+        } else if !model.answer.isEmpty {
+            updateOpenContentCard(
+                .search,
+                .ask(
+                    answer: model.answer,
+                    searchTerm: model.activeQuery,
+                    question: question,
+                    citedPages: model.citedPages.map(\.page)
+                )
+            )
+        } else {
+            updateOpenContentCard(.search, nil)
+        }
     }
 }

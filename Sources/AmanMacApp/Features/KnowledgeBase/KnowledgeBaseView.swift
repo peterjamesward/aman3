@@ -416,6 +416,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
 private struct KnowledgeFactsPane: View {
     let entry: KnowledgeBaseEntry
 
+    @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -492,6 +493,15 @@ private struct KnowledgeFactsPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            if let facts = model.facts {
+                updateOpenContentCard(.knowledgeBase, .knowledgeBase(entry: entry, facts: facts))
+            }
+        }
+        .onChange(of: model.facts) { facts in
+            let card = facts.map { ContentCard.knowledgeBase(entry: entry, facts: $0) }
+            updateOpenContentCard(.knowledgeBase, card)
+        }
         .task(id: requestID) {
             await model.load(
                 entry: entry,

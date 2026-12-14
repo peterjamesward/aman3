@@ -3,17 +3,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AppShellView: View {
+    let windowID: String
+
     @State private var selection: AppSection? = .overview
     @State private var visitedSections: Set<AppSection> = [.overview]
     @State private var isSidebarVisible = true
     @State private var parkedCards: [ParkedContentCard] = []
+    @State private var openContentCard: ContentCard?
     @State private var didRestoreParkedCards = false
     @State private var cardParkStorageError: String?
+    @State private var openContentCardStorageError: String?
     @State private var isCardParkTargeted = false
     @State private var cardToOpen: ContentCardRoute?
-    @SceneStorage("cardParkWindowID") private var cardParkWindowID = UUID().uuidString
     @SceneStorage("parkedContentCards") private var legacyParkedCardsData = Data()
     private let cardParkStore = ContentCardParkStore()
+    private let openContentCardStore = OpenContentCardStore()
     @State private var browseSearchQuery = ""
     @State private var browseSearchRequestID = 0
     @State private var searchQuery = ""
@@ -93,6 +97,12 @@ struct AppShellView: View {
                             ScrollView {
                                 if let cardParkStorageError {
                                     Label(cardParkStorageError, systemImage: "exclamationmark.triangle")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .padding(10)
+                                }
+                                if let openContentCardStorageError {
+                                    Label(openContentCardStorageError, systemImage: "exclamationmark.triangle")
                                         .font(.caption)
                                         .foregroundStyle(.red)
                                         .padding(10)
@@ -221,6 +231,13 @@ struct AppShellView: View {
                                 .allowsHitTesting(selection == .knowledgeBase)
                                 .accessibilityHidden(selection != .knowledgeBase)
                         }
+
+                        if visitedSections.contains(.product) {
+                            ProductView()
+                                .opacity(selection == .product ? 1 : 0)
+                                .allowsHitTesting(selection == .product)
+                                .accessibilityHidden(selection != .product)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -233,13 +250,23 @@ struct AppShellView: View {
             summaryStatusFooter
         }
         .environment(\.parkContentCard, parkCard)
+        .environment(\.updateOpenContentCard) { section, card in
+            guard selection == section else { return }
+            openContentCard = card
+        }
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
-        .onChange(of: selection) { section in
-            if let section {
-                visitedSections.insert(section)
+        .onChange(of: selection) { selectedSection in
+            if let selectedSection {
+                visitedSections.insert(selectedSection)
+                if let openContentCard, selectedSection != section(for: openContentCard) {
+                    self.openContentCard = nil
+                }
             }
+        }
+        .onChange(of: openContentCard) { card in
+            saveOpenContentCard(card)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             resumeSummaryQueue()
@@ -256,6 +283,7 @@ struct AppShellView: View {
         }
         .task {
             restoreParkedCards()
+            restoreOpenContentCard()
             await checkOllamaAtLaunch()
         }
     }
@@ -266,7 +294,7 @@ struct AppShellView: View {
 
         do {
             parkedCards = try cardParkStore.load(
-                windowID: cardParkWindowID,
+                windowID: windowID,
                 legacyData: legacyParkedCardsData
             )
         } catch {
@@ -276,10 +304,39 @@ struct AppShellView: View {
 
     private func saveParkedCards() {
         do {
-            try cardParkStore.save(parkedCards, windowID: cardParkWindowID)
+            try cardParkStore.save(parkedCards, windowID: windowID)
             cardParkStorageError = nil
         } catch {
             cardParkStorageError = "Could not save Card Park: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreOpenContentCard() {
+        do {
+            guard let card = try openContentCardStore.load(windowID: windowID) else { return }
+            selection = section(for: card)
+            openContentCard = card
+            cardToOpen = ContentCardRoute(card: card)
+            openContentCardStorageError = nil
+        } catch {
+            openContentCardStorageError = "Could not restore this window's content card: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveOpenContentCard(_ card: ContentCard?) {
+        do {
+            try openContentCardStore.save(card, windowID: windowID)
+            openContentCardStorageError = nil
+        } catch {
+            openContentCardStorageError = "Could not save this window's content card: \(error.localizedDescription)"
+        }
+    }
+
+    private func section(for card: ContentCard) -> AppSection {
+        switch card.origin {
+        case .browse: .browse
+        case .seek, .ask: .search
+        case .knowledgeBase: .knowledgeBase
         }
     }
 
@@ -290,15 +347,9 @@ struct AppShellView: View {
     }
 
     private func openParkedCard(_ card: ContentCard) {
+        openContentCard = card
         cardToOpen = ContentCardRoute(card: card)
-        switch card.origin {
-        case .browse:
-            selection = .browse
-        case .seek, .ask:
-            selection = .search
-        case .knowledgeBase:
-            selection = .knowledgeBase
-        }
+        selection = section(for: card)
     }
 
     private func loadParkedCard(from provider: NSItemProvider) {

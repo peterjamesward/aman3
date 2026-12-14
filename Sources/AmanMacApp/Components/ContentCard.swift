@@ -304,9 +304,18 @@ private struct ParkContentCardActionKey: EnvironmentKey {
     static let defaultValue: (ContentCard) -> Void = { _ in }
 }
 
+private struct UpdateOpenContentCardActionKey: EnvironmentKey {
+    static let defaultValue: (AppSection, ContentCard?) -> Void = { _, _ in }
+}
+
 extension EnvironmentValues {
     var parkContentCard: (ContentCard) -> Void {
         get { self[ParkContentCardActionKey.self] }
         set { self[ParkContentCardActionKey.self] = newValue }
+    }
+
+    var updateOpenContentCard: (AppSection, ContentCard?) -> Void {
+        get { self[UpdateOpenContentCardActionKey.self] }
+        set { self[UpdateOpenContentCardActionKey.self] = newValue }
     }
 }

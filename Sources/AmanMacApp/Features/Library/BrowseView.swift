@@ -11,6 +11,7 @@ struct BrowseView: View {
     }
 
     @StateObject private var model = LibraryBrowserModel()
+    @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @State private var hierarchyLayout = HierarchyLayout.tree
     @State private var lastOpenedCardRouteID: UUID?
     @Binding var searchQuery: String
@@ -94,7 +95,15 @@ struct BrowseView: View {
                 model.searchPages(model.activeSearchQuery, matching: termMode)
             }
         }
-        .onAppear(perform: restoreCardRoute)
+        .onAppear {
+            if let photo = model.selectedPhoto {
+                updateOpenContentCard(.browse, .browse(photo))
+            }
+            restoreCardRoute()
+        }
+        .onChange(of: model.selectedPhotoID) { _ in
+            updateOpenContentCard(.browse, model.selectedPhoto.map(ContentCard.browse))
+        }
         .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
@@ -128,6 +137,7 @@ struct BrowseView: View {
               route.card.origin == .browse,
               let pageID = route.card.routeSourceIdentifier else { return }
         lastOpenedCardRouteID = route.id
+        updateOpenContentCard(.browse, route.card)
         searchQuery = ""
         Task {
             await model.showPage(withID: pageID)

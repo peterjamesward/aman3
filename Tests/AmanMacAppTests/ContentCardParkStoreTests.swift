@@ -33,6 +33,23 @@ final class ContentCardParkStoreTests: XCTestCase {
         XCTAssertEqual(restored.map(\.id), migrated.map(\.id))
     }
 
+    func testOpenContentCardsPersistPerWindowAndCanBeCleared() throws {
+        let suiteName = "OpenContentCardStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let card = makeCard()
+        let store = OpenContentCardStore(defaults: defaults)
+
+        try store.save(card, windowID: "window-a")
+
+        let reopenedStore = OpenContentCardStore(defaults: defaults)
+        XCTAssertEqual(try reopenedStore.load(windowID: "window-a"), card)
+        XCTAssertNil(try reopenedStore.load(windowID: "window-b"))
+
+        try reopenedStore.save(nil, windowID: "window-a")
+        XCTAssertNil(try reopenedStore.load(windowID: "window-a"))
+    }
+
     private func makeCard() -> ContentCard {
         ContentCard(
             id: "browse:page-1",

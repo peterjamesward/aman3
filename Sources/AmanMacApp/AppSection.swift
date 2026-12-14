@@ -5,6 +5,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case browse
     case search
     case knowledgeBase
+    case product
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .browse: "Browse"
         case .search: "Seek and Ask"
         case .knowledgeBase: "Knowledge Base"
+        case .product: "Product"
         }
     }
 
@@ -23,6 +25,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .browse: "folder"
         case .search: "magnifyingglass"
         case .knowledgeBase: "books.vertical"
+        case .product: "shippingbox"
         }
     }
 }

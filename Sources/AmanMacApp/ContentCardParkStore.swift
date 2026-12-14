@@ -61,3 +61,29 @@ struct ContentCardParkStore {
         "parkedContentCards.\(windowID)"
     }
 }
+
+struct OpenContentCardStore {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func load(windowID: String) throws -> ContentCard? {
+        guard let data = defaults.data(forKey: storageKey(for: windowID)) else { return nil }
+        return try JSONDecoder().decode(ContentCard.self, from: data)
+    }
+
+    func save(_ card: ContentCard?, windowID: String) throws {
+        let key = storageKey(for: windowID)
+        guard let card else {
+            defaults.removeObject(forKey: key)
+            return
+        }
+        defaults.set(try JSONEncoder().encode(card), forKey: key)
+    }
+
+    private func storageKey(for windowID: String) -> String {
+        "openContentCard.\(windowID)"
+    }
+}
