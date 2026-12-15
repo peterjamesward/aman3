@@ -12,14 +12,6 @@ struct AmanMacApp: App {
                 .frame(minWidth: 850, minHeight: 560)
                 .navigationTitle("Aman")
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
-                .toolbar {
-                    ToolbarItem {
-                        Button("Toggle Views", systemImage: "sidebar.left") {
-                            NotificationCenter.default.post(name: .toggleViewsSidebar, object: nil)
-                        }
-                        .help("Show or hide the views list")
-                    }
-                }
         }
         .commands {
             CommandGroup(after: .sidebar) {

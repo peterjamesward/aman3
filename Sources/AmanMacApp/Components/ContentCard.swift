@@ -311,6 +311,7 @@ struct ContentCardRoute: Identifiable {
 
 struct ContentCardView<Content: View>: View {
     @Environment(\.parkContentCard) private var parkContentCard
+    @Environment(\.navigateToContentCard) private var navigateToContentCard
 
     let card: ContentCard
     let content: Content
@@ -341,9 +342,17 @@ struct ContentCardView<Content: View>: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text(card.title)
-                    .font(card.origin == .knowledgeBase ? .headline.weight(.bold) : .headline)
-                    .lineLimit(2)
+                Button {
+                    navigateToContentCard(card)
+                } label: {
+                    Label(card.title, systemImage: "arrow.up.right")
+                        .font(card.origin == .knowledgeBase ? .headline.weight(.bold) : .headline)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open this card's source in \(card.origin.title)")
 
                 if !card.context.isEmpty {
                     Text(card.context)
@@ -396,6 +405,14 @@ private struct UpdateOpenContentCardActionKey: EnvironmentKey {
     static let defaultValue: (AppSection, ContentCard?) -> Void = { _, _ in }
 }
 
+private struct NavigateToContentCardActionKey: EnvironmentKey {
+    static let defaultValue: (ContentCard) -> Void = { _ in }
+}
+
+private struct NavigateToBrowsePageActionKey: EnvironmentKey {
+    static let defaultValue: (OCRSearchDocument) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var parkContentCard: (ContentCard) -> Void {
         get { self[ParkContentCardActionKey.self] }
@@ -405,5 +422,15 @@ extension EnvironmentValues {
     var updateOpenContentCard: (AppSection, ContentCard?) -> Void {
         get { self[UpdateOpenContentCardActionKey.self] }
         set { self[UpdateOpenContentCardActionKey.self] = newValue }
+    }
+
+    var navigateToContentCard: (ContentCard) -> Void {
+        get { self[NavigateToContentCardActionKey.self] }
+        set { self[NavigateToContentCardActionKey.self] = newValue }
+    }
+
+    var navigateToBrowsePage: (OCRSearchDocument) -> Void {
+        get { self[NavigateToBrowsePageActionKey.self] }
+        set { self[NavigateToBrowsePageActionKey.self] = newValue }
     }
 }

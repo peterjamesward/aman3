@@ -344,6 +344,7 @@ struct BrowseView: View {
 
 struct PhotoListRow: View {
     let page: OCRSearchDocument
+    @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
     var isCited = false
     var previewSearchQuery = ""
     var contentCard: ContentCard?
@@ -402,34 +403,39 @@ struct PhotoListRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isCited {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Color.green.opacity(0.75), in: Circle())
-                    .accessibilityLabel("Cited in answer")
-                    .help("Preview cited page")
-                    .onHover { hovering in
-                        isCitationBadgeHovered = hovering
-                        if hovering {
-                            previewDismissTask?.cancel()
-                            isPreviewPresented = true
-                        } else {
-                            schedulePreviewDismissal()
-                        }
+                Button {
+                    navigateToBrowsePage(page)
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.green.opacity(0.75), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open cited page in Browse")
+                .help("Open cited page in Browse")
+                .onHover { hovering in
+                    isCitationBadgeHovered = hovering
+                    if hovering {
+                        previewDismissTask?.cancel()
+                        isPreviewPresented = true
+                    } else {
+                        schedulePreviewDismissal()
                     }
-                    .popover(isPresented: $isPreviewPresented, arrowEdge: .trailing) {
-                        PageDetailView(page: page, searchQuery: previewSearchQuery)
-                            .frame(width: 520, height: 420)
-                            .onHover { hovering in
-                                isPreviewHovered = hovering
-                                if hovering {
-                                    previewDismissTask?.cancel()
-                                } else {
-                                    schedulePreviewDismissal()
-                                }
+                }
+                .popover(isPresented: $isPreviewPresented, arrowEdge: .trailing) {
+                    PageDetailView(page: page, searchQuery: previewSearchQuery)
+                        .frame(width: 520, height: 420)
+                        .onHover { hovering in
+                            isPreviewHovered = hovering
+                            if hovering {
+                                previewDismissTask?.cancel()
+                            } else {
+                                schedulePreviewDismissal()
                             }
-                    }
+                        }
+                }
             }
         }
         .padding(.vertical, 4)

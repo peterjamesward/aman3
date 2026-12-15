@@ -5,9 +5,11 @@ import UniformTypeIdentifiers
 struct AppShellView: View {
     let windowID: String
     let shouldRestoreOrphans: Bool
+    @ObservedObject var navigationHistory: AppNavigationHistory
 
     @State private var selection: AppSection? = .overview
     @State private var visitedSections: Set<AppSection> = [.overview]
+    @State private var didInitializeNavigationHistory = false
     @State private var isSidebarVisible = true
     @State private var parkedCards: [ParkedContentCard] = []
     @State private var openContentCard: ContentCard?
@@ -267,6 +269,8 @@ struct AppShellView: View {
             guard selection == section else { return }
             openContentCard = card
         }
+        .environment(\.navigateToContentCard, navigateToContentCard)
+        .environment(\.navigateToBrowsePage, navigateToBrowsePage)
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
@@ -277,9 +281,27 @@ struct AppShellView: View {
                     self.openContentCard = nil
                 }
             }
+            recordCurrentNavigation()
         }
         .onChange(of: openContentCard) { card in
             saveOpenContentCard(card)
+            recordCurrentNavigation()
+        }
+        .onChange(of: browseSearchRequestID) { _ in
+            recordCurrentNavigation()
+        }
+        .onChange(of: searchRequestID) { _ in
+            recordCurrentNavigation()
+        }
+        .onChange(of: knowledgeBaseSearchRequestID) { _ in
+            recordCurrentNavigation()
+        }
+        .onChange(of: searchTermMode) { _ in
+            recordCurrentNavigation()
+        }
+        .onChange(of: navigationHistory.request?.id) { _ in
+            guard let request = navigationHistory.request else { return }
+            applyNavigation(request.destination)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             resumeSummaryQueue()
@@ -298,7 +320,50 @@ struct AppShellView: View {
             restoreParkedCards()
             restoreOrphanCards()
             restoreOpenContentCard()
+            didInitializeNavigationHistory = true
+            recordCurrentNavigation()
             await checkOllamaAtLaunch()
+        }
+    }
+
+    private func recordCurrentNavigation() {
+        guard didInitializeNavigationHistory else { return }
+        let currentSection = selection ?? .overview
+        let card = openContentCard.flatMap { section(for: $0) == currentSection ? $0 : nil }
+        navigationHistory.record(
+            AppNavigationHistory.Destination(
+                section: currentSection,
+                contentCard: card,
+                browseSearchQuery: card?.origin == .browse ? "" : browseSearchQuery,
+                searchQuery: card?.routeSearchTerm ?? searchQuery,
+                knowledgeBaseSearchQuery: knowledgeBaseSearchQuery,
+                searchTermMode: searchTermMode
+            )
+        )
+    }
+
+    private func applyNavigation(_ destination: AppNavigationHistory.Destination) {
+        selection = destination.section
+        browseSearchQuery = destination.browseSearchQuery
+        searchQuery = destination.searchQuery
+        knowledgeBaseSearchQuery = destination.knowledgeBaseSearchQuery
+        searchTermMode = destination.searchTermMode
+        openContentCard = destination.contentCard
+        cardToOpen = destination.contentCard.map(ContentCardRoute.init(card:))
+
+        switch destination.section {
+        case .browse:
+            browseSearchRequestID += 1
+        case .search:
+            searchRequestID += 1
+        case .knowledgeBase:
+            knowledgeBaseSearchRequestID += 1
+        case .overview, .product:
+            break
+        }
+
+        DispatchQueue.main.async {
+            navigationHistory.finishApplyingNavigation()
         }
     }
 
@@ -382,9 +447,22 @@ struct AppShellView: View {
     }
 
     private func openParkedCard(_ card: ContentCard) {
+        navigateToContentCard(card)
+    }
+
+    private func navigateToContentCard(_ card: ContentCard) {
         openContentCard = card
         cardToOpen = ContentCardRoute(card: card)
         selection = section(for: card)
+        if card.origin == .browse {
+            browseSearchQuery = ""
+        } else if section(for: card) == .search {
+            searchQuery = card.routeSearchTerm ?? ""
+        }
+    }
+
+    private func navigateToBrowsePage(_ page: OCRSearchDocument) {
+        navigateToContentCard(.browse(page))
     }
 
     private func loadParkedCard(from provider: NSItemProvider) {
