@@ -16,7 +16,7 @@ extension View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected ? Color.accentColor.opacity(0.16) : Color(nsColor: .windowBackgroundColor),
+                isSelected ? Color.accentColor.opacity(0.08) : Color(nsColor: .windowBackgroundColor),
                 in: RoundedRectangle(cornerRadius: 6)
             )
             .contentShape(RoundedRectangle(cornerRadius: 6))

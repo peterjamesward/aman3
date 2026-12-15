@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct CitationCarousel: View {
+    @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
+
     let citations: [OllamaQuestionAnswer.CitedPage]
     let selectedCitationID: String?
     let onSelect: (String) -> Void
@@ -11,6 +13,7 @@ struct CitationCarousel: View {
                 ForEach(citations) { citation in
                     Button {
                         onSelect(citation.id)
+                        navigateToBrowsePage(citation.page)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(citation.title)

@@ -802,7 +802,7 @@ struct ProductView: View {
                             MarkdownAnswerView(markdown: model.consolidatedMarkdown)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                                .padding(compactLayout ? 10 : 16)
+                                .padding(6)
                         }
                     }
                 }

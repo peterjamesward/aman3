@@ -70,11 +70,11 @@ struct AppShellView: View {
                                     ForEach(orderedSections) { section in
                                         Label(section.title, systemImage: section.symbol)
                                             .tag(section as AppSection?)
+                                            .appListRow(isSelected: selection == section)
                                             .contentShape(Rectangle())
                                             .onTapGesture {
                                                 selection = section
                                             }
-                                            .appListRow(isSelected: selection == section)
                                     }
                                 }
                             }
