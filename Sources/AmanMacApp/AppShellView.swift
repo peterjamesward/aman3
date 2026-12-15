@@ -198,7 +198,7 @@ struct AppShellView: View {
 
                     ZStack {
                         if visitedSections.contains(.overview) {
-                            OverviewView(compactLayout: isCompactLayout)
+                            OverviewView(compactLayout: isCompactLayout, isVisible: selection == .overview)
                                 .environmentObject(summaryQueue)
                                 .opacity(selection == .overview ? 1 : 0)
                                 .allowsHitTesting(selection == .overview)

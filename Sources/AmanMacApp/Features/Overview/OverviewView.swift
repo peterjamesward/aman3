@@ -6,6 +6,8 @@ private final class OverviewIndexModel: ObservableObject {
     @Published private(set) var productCount: Int?
     @Published private(set) var errorMessage: String?
     @Published private(set) var productErrorMessage: String?
+    @Published private(set) var localStorageBytes: Int64?
+    @Published private(set) var storageErrorMessage: String?
     @Published private(set) var isRebuildingKnowledgeBase = false
 
     func refresh(model: String) async {
@@ -19,6 +21,7 @@ private final class OverviewIndexModel: ObservableObject {
             summary = nil
             errorMessage = error.localizedDescription
         }
+        await refreshStorageUsage()
     }
 
     func refreshProductCount() {
@@ -28,6 +31,19 @@ private final class OverviewIndexModel: ObservableObject {
         } catch {
             productCount = nil
             productErrorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshStorageUsage() async {
+        do {
+            localStorageBytes = try await Task.detached(priority: .utility) {
+                let directoryURL = try AmanStorageUsage.applicationSupportDirectoryURL()
+                return try AmanStorageUsage.fileSize(in: directoryURL)
+            }.value
+            storageErrorMessage = nil
+        } catch {
+            localStorageBytes = nil
+            storageErrorMessage = error.localizedDescription
         }
     }
 
@@ -49,6 +65,7 @@ private final class OverviewIndexModel: ObservableObject {
 
 struct OverviewView: View {
     let compactLayout: Bool
+    let isVisible: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
@@ -134,6 +151,12 @@ struct OverviewView: View {
                         symbol: "shippingbox"
                     )
                     MetricCard(
+                        title: "Local storage",
+                        value: localStorageValue,
+                        detail: "Aman index, products, and model logs",
+                        symbol: "internaldrive"
+                    )
+                    MetricCard(
                         title: "Pages summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
                         detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
@@ -176,6 +199,13 @@ struct OverviewView: View {
 
                 if let productErrorMessage = indexModel.productErrorMessage {
                     Label("Could not count saved products: \(productErrorMessage)", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+
+                if let storageErrorMessage = indexModel.storageErrorMessage {
+                    Label("Could not measure local storage: \(storageErrorMessage)", systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -240,10 +270,21 @@ struct OverviewView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .productsDidChange)) { _ in
             indexModel.refreshProductCount()
+            Task { await indexModel.refreshStorageUsage() }
         }
         .onChange(of: ollamaSummarizationModel) { _ in
             Task { await indexModel.refresh(model: ollamaSummarizationModel) }
         }
+        .onChange(of: isVisible) { isVisible in
+            if isVisible {
+                Task { await indexModel.refreshStorageUsage() }
+            }
+        }
+    }
+
+    private var localStorageValue: String {
+        guard let bytes = indexModel.localStorageBytes else { return "—" }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
