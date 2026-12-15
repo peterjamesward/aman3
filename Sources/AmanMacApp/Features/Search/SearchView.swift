@@ -61,9 +61,10 @@ struct SearchView: View {
                                     isCited: model.citedPages.contains(where: { $0.id == result.id }),
                                     previewSearchQuery: searchQuery
                                 )
+                                    .appListRow(isSelected: model.selectedResultID == result.id)
                                     .tag(result.id as String?)
                             }
-                            .listStyle(.inset)
+                            .appListSurface()
                         }
                         .frame(
                             minWidth: 180,

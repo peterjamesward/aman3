@@ -74,12 +74,14 @@ struct AppShellView: View {
                                             .onTapGesture {
                                                 selection = section
                                             }
+                                            .appListRow(isSelected: selection == section)
                                     }
                                 }
                             }
-                            .listStyle(.sidebar)
+                            .appListSurface()
                         }
                         .frame(minHeight: 200, maxHeight: .infinity)
+                        .background(Color(nsColor: .windowBackgroundColor))
 
                         VStack(spacing: 0) {
                             HStack {
@@ -156,6 +158,7 @@ struct AppShellView: View {
                         .frame(minHeight: 180, maxHeight: .infinity)
                     }
                     .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor))
                 }
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {

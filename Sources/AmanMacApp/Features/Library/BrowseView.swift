@@ -42,10 +42,11 @@ struct BrowseView: View {
                         List(selection: $model.selectedCollectionID) {
                             OutlineGroup(model.displayedHierarchy, children: \.children) { node in
                                 hierarchyNodeLabel(node)
-                                .tag(node.id as String?)
+                                    .appListRow(isSelected: model.selectedCollectionID == node.id)
+                                    .tag(node.id as String?)
                             }
                         }
-                        .listStyle(.sidebar)
+                        .appListSurface()
                     }
                 }
                 .frame(maxHeight: .infinity)
@@ -211,10 +212,11 @@ struct BrowseView: View {
                     List(selection: $model.selectedPhotoID) {
                         ForEach(model.visiblePages) { photo in
                             PhotoListRow(page: photo)
+                                .appListRow(isSelected: model.selectedPhotoID == photo.id)
                                 .tag(photo.id as String?)
                         }
                     }
-                    .listStyle(.inset)
+                    .appListSurface()
                 }
             }
             .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity)
@@ -260,21 +262,12 @@ struct BrowseView: View {
                                 model.selectedCollectionID = node.id
                             } label: {
                                 hierarchyNodeLabel(node)
-                                    .padding(.vertical, 3)
-                                    .padding(.horizontal, 5)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background {
-                                        if model.isOnSelectedHierarchyPath(node.id) {
-                                            RoundedRectangle(cornerRadius: 5)
-                                                .fill(Color.accentColor.opacity(0.16))
-                                        }
-                                    }
+                                    .appListRow(isSelected: model.isOnSelectedHierarchyPath(node.id))
                             }
                             .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
                         }
                     }
-                    .listStyle(.sidebar)
+                    .appListSurface()
                     .frame(width: 230)
                     .frame(maxHeight: .infinity)
 
@@ -438,7 +431,6 @@ struct PhotoListRow: View {
                 }
             }
         }
-        .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
 

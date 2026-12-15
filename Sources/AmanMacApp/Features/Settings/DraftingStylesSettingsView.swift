@@ -1,6 +1,4 @@
 import SwiftUI
-import AppKit
-
 struct DraftingStylesSettingsView: View {
     @StateObject private var store = DraftingStyleStore()
     @State private var selectedStyleID: UUID?
@@ -30,10 +28,10 @@ struct DraftingStylesSettingsView: View {
                             Text(style.name.isEmpty ? "Untitled style" : style.name)
                                 .lineLimit(1)
                                 .tag(style.id as UUID?)
-                                .listRowBackground(rowBackground(for: style.id))
+                                .appListRow(isSelected: selectedStyleID == style.id)
                         }
                     }
-                    .listStyle(.plain)
+                    .appListSurface()
 
                     Divider()
 
@@ -113,11 +111,6 @@ struct DraftingStylesSettingsView: View {
             get: { store.styles.first(where: { $0.id == selectedStyle.id }) ?? selectedStyle },
             set: { store.update($0) }
         )
-    }
-
-    private func rowBackground(for id: UUID) -> Color {
-        let index = store.styles.firstIndex(where: { $0.id == id }) ?? 0
-        return Color(nsColor: NSColor.alternatingContentBackgroundColors[index % 2])
     }
 
     private func selectFirstStyleIfNeeded() {

@@ -315,10 +315,12 @@ struct ContentCardView<Content: View>: View {
 
     let card: ContentCard
     let content: Content
+    let contentPadding: CGFloat
 
-    init(card: ContentCard, @ViewBuilder content: () -> Content) {
+    init(card: ContentCard, contentPadding: CGFloat = 14, @ViewBuilder content: () -> Content) {
         self.card = card
         self.content = content()
+        self.contentPadding = contentPadding
     }
 
     var body: some View {
@@ -381,7 +383,7 @@ struct ContentCardView<Content: View>: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
+        .padding(contentPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             Color.accentColor.opacity(0.035),

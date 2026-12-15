@@ -109,10 +109,10 @@ struct PhotoImportView: View {
                                     .foregroundStyle(.secondary)
                                     .frame(width: 56, alignment: .leading)
                             }
+                            .appListRow(isSelected: model.selectedFolderID == folder.id)
                             .tag(folder.id as String?)
-                            .padding(.vertical, 3)
                         }
-                        .listStyle(.inset)
+                        .appListSurface()
                     }
                 }
             case .denied:

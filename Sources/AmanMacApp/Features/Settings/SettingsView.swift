@@ -85,9 +85,10 @@ struct SettingsView: View {
                         .onTapGesture {
                             selectedSectionRaw = section.rawValue
                         }
+                        .appListRow(isSelected: selectedSection == section)
                 }
             }
-            .listStyle(.sidebar)
+            .appListSurface()
             .navigationTitle("Settings")
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
         } detail: {

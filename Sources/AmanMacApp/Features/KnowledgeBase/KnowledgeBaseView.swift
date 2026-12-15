@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -40,7 +41,7 @@ struct KnowledgeBaseView: View {
     @State private var selectedEntryID: String?
     @State private var selectedCitationID: String?
     @State private var selectedType = ""
-    @State private var selectedDetailTab = DetailTab.citations
+    @State private var selectedDetailTab = DetailTab.facts
     @State private var pendingSearchResultID: String?
     @State private var pendingCardEntryID: String?
     @State private var restoredFactsCard: ContentCard?
@@ -184,10 +185,10 @@ struct KnowledgeBaseView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 3)
+                    .appListRow(isSelected: selectedEntryID == entry.id)
                     .tag(entry.id as String?)
                 }
-                .listStyle(.sidebar)
+                .appListSurface()
             }
         }
     }
@@ -271,6 +272,7 @@ struct KnowledgeBaseView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .padding(.horizontal, 18)
                 .padding(.bottom, 10)
 
@@ -299,16 +301,16 @@ struct KnowledgeBaseView: View {
     }
 
     private func restoredFactsView(_ card: ContentCard) -> some View {
-        ContentCardView(card: card) {
+        ContentCardView(card: card, contentPadding: 8) {
             ScrollView {
                 MarkdownAnswerView(markdown: card.displayContent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                    .padding(12)
+                    .padding(6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(12)
+        .padding(8)
     }
 
     private func citationsAndImage(for entry: KnowledgeBaseEntry) -> some View {
@@ -444,13 +446,13 @@ private struct KnowledgeFactsPane: View {
                 }
             } else if let facts = model.facts {
                 let card = ContentCard.knowledgeBase(entry: entry, facts: facts)
-                ContentCardView(card: card) {
+                ContentCardView(card: card, contentPadding: 8) {
                     VStack(spacing: 0) {
                         ScrollView {
                             MarkdownAnswerView(markdown: card.displayContent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                                .padding(12)
+                                .padding(6)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 

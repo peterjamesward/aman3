@@ -830,10 +830,11 @@ struct ProductView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .appListRow()
                             }
                             .buttonStyle(.plain)
                         }
+                        .appListSurface()
                     }
                 }
                 .navigationTitle("Open Product")
