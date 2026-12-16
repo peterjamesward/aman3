@@ -216,7 +216,7 @@ struct SearchView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .textSelection(.enabled)
                                         .padding(14)
-                                        .background(.regularMaterial)
+                                        .markdownOutputSurface()
                                 }
                             } else if let restoredAskCard = visibleRestoredAskCard {
                                 ContentCardView(card: restoredAskCard) {
@@ -224,7 +224,7 @@ struct SearchView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .textSelection(.enabled)
                                         .padding(14)
-                                        .background(.regularMaterial)
+                                        .markdownOutputSurface()
                                 }
                             } else if model.answer.isEmpty {
                                 Text("Your answer will appear here.")
@@ -243,7 +243,7 @@ struct SearchView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .textSelection(.enabled)
                                         .padding(14)
-                                        .background(.regularMaterial)
+                                        .markdownOutputSurface()
                                 }
                             }
                         }

@@ -5,6 +5,7 @@ import AppKit
 struct AmanMacApp: App {
     @NSApplicationDelegateAdaptor(AppWindowAppDelegate.self) private var appDelegate
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
+    @AppStorage(MarkdownOutputPreferences.zoomKey) private var outputTextZoom = 1.0
 
     var body: some Scene {
         WindowGroup(id: MainAppWindow.windowGroupID) {
@@ -19,6 +20,28 @@ struct AmanMacApp: App {
                     NotificationCenter.default.post(name: .toggleViewsSidebar, object: nil)
                 }
                 .keyboardShortcut("s", modifiers: [.command, .option])
+            }
+            CommandMenu("Text Output") {
+                Button("Increase Text Size") {
+                    outputTextZoom = min(
+                        outputTextZoom + MarkdownOutputPreferences.zoomStep,
+                        MarkdownOutputPreferences.maximumZoom
+                    )
+                }
+                .keyboardShortcut("+", modifiers: .command)
+
+                Button("Decrease Text Size") {
+                    outputTextZoom = max(
+                        outputTextZoom - MarkdownOutputPreferences.zoomStep,
+                        MarkdownOutputPreferences.minimumZoom
+                    )
+                }
+                .keyboardShortcut("-", modifiers: .command)
+
+                Button("Reset Text Size") {
+                    outputTextZoom = 1
+                }
+                .keyboardShortcut("0", modifiers: .command)
             }
             PhotoImportCommands()
         }

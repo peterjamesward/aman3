@@ -309,7 +309,7 @@ struct KnowledgeBaseView: View {
                     .padding(14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.regularMaterial)
+            .markdownOutputSurface()
         }
         .padding(8)
     }
@@ -456,7 +456,7 @@ private struct KnowledgeFactsPane: View {
                                 .padding(14)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.regularMaterial)
+                        .markdownOutputSurface()
 
                         if !entry.citations.isEmpty {
                             Divider()

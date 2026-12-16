@@ -795,12 +795,12 @@ struct ProductView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScrollView {
-                            MarkdownAnswerView(markdown: model.consolidatedMarkdown)
+                            MarkdownAnswerView(markdown: model.consolidatedMarkdown, style: .standard)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
                                 .padding(14)
                         }
-                        .background(.regularMaterial)
+                        .markdownOutputSurface()
                     }
                 }
                 .frame(minWidth: 250, maxWidth: .infinity, maxHeight: .infinity)
