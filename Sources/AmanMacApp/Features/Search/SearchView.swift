@@ -213,10 +213,18 @@ struct SearchView: View {
                             } else if let restoredSeekCard = visibleRestoredSeekCard {
                                 ContentCardView(card: restoredSeekCard) {
                                     MarkdownAnswerView(markdown: restoredSeekCard.content)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                        .padding(14)
+                                        .background(.regularMaterial)
                                 }
                             } else if let restoredAskCard = visibleRestoredAskCard {
                                 ContentCardView(card: restoredAskCard) {
                                     MarkdownAnswerView(markdown: restoredAskCard.content)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                        .padding(14)
+                                        .background(.regularMaterial)
                                 }
                             } else if model.answer.isEmpty {
                                 Text("Your answer will appear here.")
@@ -232,6 +240,10 @@ struct SearchView: View {
                                     )
                                 ) {
                                     MarkdownAnswerView(markdown: model.answer)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                        .padding(14)
+                                        .background(.regularMaterial)
                                 }
                             }
                         }

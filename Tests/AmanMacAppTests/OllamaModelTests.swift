@@ -39,6 +39,57 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(OllamaModel.preferredSummarizationModel(in: []), "")
     }
 
+    func testProductAbstractContextIncludesMetadataButExcludesEmbeddedContent() {
+        let citation = ContentCard.Citation(
+            id: "source-id",
+            title: "Source title",
+            location: "Archive > Folder",
+            imageName: "source.jpg",
+            sourceAssetIdentifier: "asset-id"
+        )
+        let askCard = ContentCard(
+            id: "ask-card",
+            origin: .ask,
+            title: "Answer title",
+            context: "Search term: radar\nQuestion: How was radar used?",
+            content: "PRIVATE_ANSWER_BODY",
+            citations: [citation],
+            imageName: nil,
+            imageAssetIdentifier: nil,
+            searchTerm: "radar",
+            question: "How was radar used?"
+        )
+        let knowledgeCard = ContentCard(
+            id: "knowledge-card",
+            origin: .knowledgeBase,
+            title: "Radar",
+            context: "Technology",
+            content: "PRIVATE_KNOWLEDGE_FACTS",
+            citations: [],
+            imageName: nil,
+            imageAssetIdentifier: nil
+        )
+        let cards = [
+            ProductContentCard(card: askCard, notes: "Focus on the historical context."),
+            ProductContentCard(card: knowledgeCard)
+        ]
+
+        let context = ProductAbstractPrompt.context(cards: cards)
+
+        XCTAssertFalse(context.contains("Section or chapter title"))
+        XCTAssertTrue(context.contains("Type: Ask"))
+        XCTAssertTrue(context.contains("Title: Answer title"))
+        XCTAssertTrue(context.contains("Search term: radar"))
+        XCTAssertTrue(context.contains("Question: How was radar used?"))
+        XCTAssertTrue(context.contains("User notes: Focus on the historical context."))
+        XCTAssertTrue(context.contains("Source title - Archive > Folder"))
+        XCTAssertTrue(context.contains("Type: Knowledge Base"))
+        XCTAssertTrue(context.contains("Title: Radar"))
+        XCTAssertTrue(context.contains("Context: Technology"))
+        XCTAssertFalse(context.contains("PRIVATE_ANSWER_BODY"))
+        XCTAssertFalse(context.contains("PRIVATE_KNOWLEDGE_FACTS"))
+    }
+
     func testAlbumSummaryAcceptsJsonAndLabeledText() throws {
         let json = try OllamaAlbumSummary.parse(#"{"summary":"An album of council records."}"#)
         let labeled = try OllamaAlbumSummary.parse("""

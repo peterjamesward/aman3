@@ -367,7 +367,6 @@ private final class ProductEditorModel: ObservableObject {
               chapter.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await suggestAbstract(
             id: id,
-            title: chapter.title,
             cards: chapter.contentCards,
             baseURL: baseURL,
             model: model,
@@ -390,7 +389,6 @@ private final class ProductEditorModel: ObservableObject {
         guard section.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await suggestAbstract(
             id: id,
-            title: section.title,
             cards: section.contentCards,
             baseURL: baseURL,
             model: model,
@@ -419,7 +417,6 @@ private final class ProductEditorModel: ObservableObject {
 
     private func suggestAbstract(
         id: UUID,
-        title: String,
         cards: [ProductContentCard],
         baseURL: String,
         model: String,
@@ -447,7 +444,6 @@ private final class ProductEditorModel: ObservableObject {
                 throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
             }
             let generated = try await OllamaService.shared.generateProductAbstract(
-                title: title,
                 cards: cards,
                 model: model,
                 baseURL: connection.baseURL,
@@ -802,8 +798,9 @@ struct ProductView: View {
                             MarkdownAnswerView(markdown: model.consolidatedMarkdown)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                                .padding(6)
+                                .padding(14)
                         }
+                        .background(.regularMaterial)
                     }
                 }
                 .frame(minWidth: 250, maxWidth: .infinity, maxHeight: .infinity)

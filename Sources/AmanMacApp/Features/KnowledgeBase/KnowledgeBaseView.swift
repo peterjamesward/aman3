@@ -306,9 +306,10 @@ struct KnowledgeBaseView: View {
                 MarkdownAnswerView(markdown: card.displayContent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                    .padding(6)
+                    .padding(14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.regularMaterial)
         }
         .padding(8)
     }
@@ -452,9 +453,10 @@ private struct KnowledgeFactsPane: View {
                             MarkdownAnswerView(markdown: card.displayContent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                                .padding(6)
+                                .padding(14)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.regularMaterial)
 
                         if !entry.citations.isEmpty {
                             Divider()
