@@ -3,7 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="$ROOT_DIR/.build/run-macos-app-scratch"
-swift build --package-path "$ROOT_DIR" --scratch-path "$BUILD_DIR" -c release
+swift build --package-path "$ROOT_DIR" --scratch-path "$BUILD_DIR" -c release \
+    --disable-index-store
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" --scratch-path "$BUILD_DIR" -c release --show-bin-path)"
 APP_DIR="$ROOT_DIR/.build/AmanMacApp.app"
 ICONSET_DIR="$ROOT_DIR/.build/AmanAppIcon.iconset"

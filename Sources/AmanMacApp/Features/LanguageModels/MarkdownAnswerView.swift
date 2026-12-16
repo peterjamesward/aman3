@@ -41,7 +41,7 @@ struct MarkdownAnswerView: View {
         case .standard:
             return Theme.gitHub.text {
                 ForegroundColor(.primary)
-                FontSize(.rem(CGFloat(16 * zoom)))
+                FontSize(CGFloat(16 * zoom))
             }
         case .unified:
             return unifiedMarkdownTheme
@@ -53,7 +53,7 @@ struct MarkdownAnswerView: View {
         return Theme.gitHub
             .text {
                 ForegroundColor(.primary)
-                FontSize(.rem(CGFloat(normalSize)))
+                FontSize(CGFloat(normalSize))
             }
             .heading1 { styledHeading($0, pointSize: 14 * zoom) }
             .heading2 { styledHeading($0, pointSize: 12 * zoom) }
@@ -70,7 +70,7 @@ struct MarkdownAnswerView: View {
             .blockquote { configuration in
                 configuration.label
                     .markdownTextStyle {
-                        FontSize(.rem(CGFloat(normalSize)))
+                        FontSize(CGFloat(normalSize))
                         FontStyle(.italic)
                         ForegroundColor(Color.primary.opacity(0.7))
                     }
@@ -86,7 +86,7 @@ struct MarkdownAnswerView: View {
             .markdownMargin(top: .em(1.2), bottom: .em(0.4))
             .markdownTextStyle {
                 FontWeight(.semibold)
-                FontSize(.rem(CGFloat(pointSize)))
+                FontSize(CGFloat(pointSize))
                 ForegroundColor(.primary)
             }
     }
