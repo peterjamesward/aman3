@@ -208,12 +208,6 @@ struct KnowledgeBaseView: View {
 
     private func matches(_ entry: KnowledgeBaseEntry, query: String) -> Bool {
         entry.title.localizedCaseInsensitiveContains(query)
-            || entry.typeDescription.localizedCaseInsensitiveContains(query)
-            || entry.observedTypes.contains { $0.localizedCaseInsensitiveContains(query) }
-            || entry.citations.contains { page in
-                page.summaryTitle?.localizedCaseInsensitiveContains(query) == true
-                    || page.hierarchy.contains { $0.localizedCaseInsensitiveContains(query) }
-            }
     }
 
     private func selectSearchResultAcrossTypes() {
