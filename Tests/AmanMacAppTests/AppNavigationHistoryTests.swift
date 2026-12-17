@@ -40,6 +40,7 @@ final class AppNavigationHistoryTests: XCTestCase {
             contentCard: nil,
             browseSearchQuery: "",
             searchQuery: "",
+            semanticSearchQuery: "",
             knowledgeBaseSearchQuery: "",
             searchTermMode: .all
         )

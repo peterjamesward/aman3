@@ -230,6 +230,22 @@ final class OCRIndexStore {
 
             try updateSearchIndex(photoID: document.id)
 
+            if previousState.map({ $0.text != document.text }) == true {
+                let deleteSemanticChunks = try prepare(
+                    "DELETE FROM semantic_chunks WHERE photo_id = ?"
+                )
+                defer { sqlite3_finalize(deleteSemanticChunks) }
+                bind(document.id, to: deleteSemanticChunks, at: 1)
+                try stepDone(deleteSemanticChunks)
+
+                let deleteSemanticState = try prepare(
+                    "DELETE FROM semantic_index_state WHERE photo_id = ?"
+                )
+                defer { sqlite3_finalize(deleteSemanticState) }
+                bind(document.id, to: deleteSemanticState, at: 1)
+                try stepDone(deleteSemanticState)
+            }
+
             try replaceHierarchy(
                 photoID: document.id,
                 hierarchy: document.hierarchy,
@@ -263,6 +279,8 @@ final class OCRIndexStore {
         try transaction {
             try execute("DELETE FROM photos_fts")
             try execute("DELETE FROM album_summaries")
+            try execute("DELETE FROM semantic_chunks")
+            try execute("DELETE FROM semantic_index_state")
             try execute("DELETE FROM knowledge_citations")
             try execute("DELETE FROM knowledge_entities")
             try execute("DELETE FROM knowledge_type_catalog")
@@ -852,6 +870,98 @@ final class OCRIndexStore {
         return try readDocuments(statement)
     }
 
+    func allPhotos() throws -> [OCRSearchDocument] {
+        let statement = try prepare("""
+            SELECT \(Self.documentColumns)
+            FROM photos p
+            ORDER BY p.hierarchy_json, p.album_position
+            """)
+        defer { sqlite3_finalize(statement) }
+        return try readDocuments(statement)
+    }
+
+    func semanticIndexStates() throws -> [String: SemanticIndexState] {
+        let statement = try prepare("""
+            SELECT photo_id, content_hash, model_version
+            FROM semantic_index_state
+            """)
+        defer { sqlite3_finalize(statement) }
+
+        var states: [String: SemanticIndexState] = [:]
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { return states }
+            guard step == SQLITE_ROW else { throw databaseError() }
+            states[columnText(statement, 0)] = SemanticIndexState(
+                contentHash: columnText(statement, 1),
+                modelVersion: columnText(statement, 2)
+            )
+        }
+    }
+
+    func semanticChunks() throws -> [StoredSemanticChunk] {
+        let statement = try prepare("""
+            SELECT photo_id, chunk_text, embedding_json
+            FROM semantic_chunks
+            ORDER BY photo_id, chunk_index
+            """)
+        defer { sqlite3_finalize(statement) }
+
+        var chunks: [StoredSemanticChunk] = []
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { return chunks }
+            guard step == SQLITE_ROW else { throw databaseError() }
+            chunks.append(StoredSemanticChunk(
+                photoID: columnText(statement, 0),
+                text: columnText(statement, 1),
+                vector: try decode(columnText(statement, 2))
+            ))
+        }
+    }
+
+    func replaceSemanticIndex(
+        for photoID: String,
+        contentHash: String,
+        modelVersion: String,
+        chunks: [SemanticIndexChunk]
+    ) throws {
+        try transaction {
+            let deleteChunks = try prepare("DELETE FROM semantic_chunks WHERE photo_id = ?")
+            defer { sqlite3_finalize(deleteChunks) }
+            bind(photoID, to: deleteChunks, at: 1)
+            try stepDone(deleteChunks)
+
+            let insertChunk = try prepare("""
+                INSERT INTO semantic_chunks (photo_id, chunk_index, chunk_text, embedding_json)
+                VALUES (?, ?, ?, ?)
+                """)
+            defer { sqlite3_finalize(insertChunk) }
+            for (index, chunk) in chunks.enumerated() {
+                bind(photoID, to: insertChunk, at: 1)
+                sqlite3_bind_int64(insertChunk, 2, Int64(index))
+                bind(chunk.text, to: insertChunk, at: 3)
+                bind(try encode(chunk.vector), to: insertChunk, at: 4)
+                try stepDone(insertChunk)
+                sqlite3_reset(insertChunk)
+                sqlite3_clear_bindings(insertChunk)
+            }
+
+            let saveState = try prepare("""
+                INSERT INTO semantic_index_state (photo_id, content_hash, model_version)
+                VALUES (?, ?, ?)
+                ON CONFLICT(photo_id) DO UPDATE SET
+                    content_hash = excluded.content_hash,
+                    model_version = excluded.model_version
+                """)
+            defer { sqlite3_finalize(saveState) }
+            bind(photoID, to: saveState, at: 1)
+            bind(contentHash, to: saveState, at: 2)
+            bind(modelVersion, to: saveState, at: 3)
+            try stepDone(saveState)
+        }
+    }
+
     func photo(withIdentifier identifier: String) throws -> OCRSearchDocument? {
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
@@ -965,6 +1075,18 @@ final class OCRIndexStore {
                 knowledge_model TEXT,
                 knowledge_prompt_version INTEGER,
                 UNIQUE(asset_identifier, album_identifier)
+            );
+            CREATE TABLE IF NOT EXISTS semantic_index_state (
+                photo_id TEXT PRIMARY KEY NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+                content_hash TEXT NOT NULL,
+                model_version TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS semantic_chunks (
+                photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL,
+                chunk_text TEXT NOT NULL,
+                embedding_json TEXT NOT NULL,
+                PRIMARY KEY(photo_id, chunk_index)
             );
             CREATE TABLE IF NOT EXISTS photo_hierarchy (
                 photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,

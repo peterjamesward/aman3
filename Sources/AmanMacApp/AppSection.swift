@@ -4,6 +4,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case overview
     case browse
     case search
+    case semanticSearch
     case knowledgeBase
     case product
 
@@ -14,6 +15,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .overview: "Overview"
         case .browse: "Browse"
         case .search: "Seek and Ask"
+        case .semanticSearch: "Semantic Search"
         case .knowledgeBase: "Knowledge Base"
         case .product: "Product"
         }
@@ -24,6 +26,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .browse: "folder"
         case .search: "magnifyingglass"
+        case .semanticSearch: "sparkles"
         case .knowledgeBase: "books.vertical"
         case .product: "shippingbox"
         }

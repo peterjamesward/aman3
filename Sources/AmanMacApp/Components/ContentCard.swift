@@ -8,6 +8,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         case browse
         case seek
         case ask
+        case semanticSearch
         case knowledgeBase
         case paste
 
@@ -16,6 +17,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             case .browse: "Browse"
             case .seek: "Seek"
             case .ask: "Ask"
+            case .semanticSearch: "Semantic Search"
             case .knowledgeBase: "Knowledge Base"
             case .paste: "Paste"
             }
@@ -151,7 +153,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             sourceIdentifier ?? citations.first?.id
         case .knowledgeBase:
             sourceIdentifier ?? id.stripPrefix("knowledge-base:")
-        case .ask, .paste:
+        case .ask, .semanticSearch, .paste:
             sourceIdentifier
         }
     }
@@ -250,6 +252,26 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             imageName: nil,
             imageAssetIdentifier: nil,
             searchTerm: searchTerm,
+            question: question
+        )
+    }
+
+    static func semanticSearch(
+        answer: String,
+        title: String = "Answer",
+        question: String,
+        citedPages: [OCRSearchDocument]
+    ) -> ContentCard {
+        ContentCard(
+            id: "semantic-search:\(question)",
+            origin: .semanticSearch,
+            title: title,
+            context: "Question: \(question)",
+            content: answer,
+            citations: citedPages.map(Citation.init(page:)),
+            imageName: nil,
+            imageAssetIdentifier: nil,
+            searchTerm: question,
             question: question
         )
     }
