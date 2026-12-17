@@ -74,6 +74,31 @@ final class SemanticSearchTests: XCTestCase {
         XCTAssertEqual(restored.citations.map(\.id), [page.id])
     }
 
+    func testRestoredSemanticCardResolvesCitationsToIndexedPages() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-semantic-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        var page = makeDocument(
+            asset: "asset-cited",
+            position: 0,
+            text: "The omphalos was kept at Delphi."
+        )
+        page.summaryTitle = "The Omphalos of Delphi"
+        try store.upsert(page)
+        let card = ContentCard.semanticSearch(
+            answer: "The stone was kept at Delphi.",
+            question: "Where was the stone kept?",
+            citedPages: [page]
+        )
+
+        let citations = try SemanticSearchService.citedPages(for: card, store: store)
+
+        XCTAssertEqual(citations.map(\.id), [page.id])
+        XCTAssertEqual(citations.first?.title, "The Omphalos of Delphi")
+        XCTAssertEqual(citations.first?.page.text, page.text)
+    }
+
     private func makeDocument(asset: String, position: Int, text: String) -> OCRSearchDocument {
         OCRSearchDocument(
             id: "\(asset)|album-1",

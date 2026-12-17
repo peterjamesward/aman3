@@ -12,6 +12,9 @@ struct SemanticSearchView: View {
     @State private var activeQuestion = ""
     @State private var lastOpenedCardRouteID: UUID?
     @State private var restoredCard: ContentCard?
+    @State private var restoredCitedPages: [OllamaQuestionAnswer.CitedPage] = []
+    @State private var restoredCitationError: String?
+    @State private var isLoadingRestoredCitations = false
     @State private var didSearch = false
     @State private var selectedCitationID: String?
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
@@ -31,11 +34,7 @@ struct SemanticSearchView: View {
                         .frame(maxWidth: .infinity, minHeight: 160)
                 } else if let restoredCard = visibleRestoredCard {
                     ContentCardView(card: restoredCard) {
-                        MarkdownAnswerView(markdown: restoredCard.content)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(14)
-                            .markdownOutputSurface()
+                        restoredAnswerContent(restoredCard)
                     }
                 } else if let errorMessage = answerModel.askErrorMessage {
                     statusMessage("Could not answer question", detail: errorMessage, isError: true)
@@ -104,6 +103,9 @@ struct SemanticSearchView: View {
         .onChange(of: cardToOpen?.id) { _ in
             _ = restoreCardRoute()
         }
+        .task(id: visibleRestoredCard?.id) {
+            await loadRestoredCitations(for: visibleRestoredCard)
+        }
         .onChange(of: answerModel.answerTitle) { _ in persistCurrentOpenCard() }
         .onChange(of: answerModel.answer) { _ in persistCurrentOpenCard() }
         .onChange(of: answerModel.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
@@ -142,6 +144,39 @@ struct SemanticSearchView: View {
         }
     }
 
+    private func restoredAnswerContent(_ card: ContentCard) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MarkdownAnswerView(markdown: card.content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+
+            if !card.citations.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sources")
+                        .font(.headline)
+                    if !restoredCitedPages.isEmpty {
+                        CitationCarousel(
+                            citations: restoredCitedPages,
+                            selectedCitationID: selectedCitationID,
+                            onSelect: { selectedCitationID = $0 }
+                        )
+                    } else if let restoredCitationError {
+                        Text(restoredCitationError)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                    } else if isLoadingRestoredCitations {
+                        ProgressView("Loading cited sources…")
+                            .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .markdownOutputSurface()
+    }
+
     private var currentAnswerCard: ContentCard {
         .semanticSearch(
             answer: answerModel.answer,
@@ -176,6 +211,8 @@ struct SemanticSearchView: View {
         }
 
         restoredCard = nil
+        restoredCitedPages = []
+        restoredCitationError = nil
         didSearch = true
         activeQuestion = question
         selectedCitationID = nil
@@ -204,6 +241,8 @@ struct SemanticSearchView: View {
         }
         lastOpenedCardRouteID = route.id
         restoredCard = route.card
+        restoredCitedPages = []
+        restoredCitationError = nil
         activeQuestion = route.card.routeQuestion ?? route.card.routeSearchTerm ?? ""
         searchQuery = activeQuestion
         didSearch = true
@@ -211,6 +250,36 @@ struct SemanticSearchView: View {
         answerModel.search("", matching: .any)
         updateOpenContentCard(.semanticSearch, route.card)
         return true
+    }
+
+    private func loadRestoredCitations(for card: ContentCard?) async {
+        guard let card, !card.citations.isEmpty else {
+            restoredCitedPages = []
+            restoredCitationError = nil
+            isLoadingRestoredCitations = false
+            return
+        }
+
+        isLoadingRestoredCitations = true
+        restoredCitationError = nil
+        defer {
+            if !Task.isCancelled {
+                isLoadingRestoredCitations = false
+            }
+        }
+
+        do {
+            let citations = try await Task.detached(priority: .userInitiated) {
+                try SemanticSearchService.citedPages(for: card)
+            }.value
+            guard !Task.isCancelled else { return }
+            restoredCitedPages = citations
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            restoredCitationError = error.localizedDescription
+        }
     }
 
     private func persistCurrentOpenCard() {

@@ -99,11 +99,14 @@ enum SemanticSearchRanking {
 
 enum SemanticSearchError: LocalizedError {
     case embeddingUnavailable
+    case sourceUnavailable(String)
 
     var errorDescription: String? {
         switch self {
         case .embeddingUnavailable:
             "The on-device English sentence embedding model is unavailable."
+        case .sourceUnavailable(let title):
+            "The cited source “\(title)” is no longer available in the local OCR index."
         }
     }
 }
@@ -117,6 +120,26 @@ enum SemanticSearchService {
 
     static func search(question: String) throws -> SemanticSearchResult {
         try search(question: question, store: OCRIndexStore())
+    }
+
+    static func citedPages(
+        for card: ContentCard,
+        store: OCRIndexStore
+    ) throws -> [OllamaQuestionAnswer.CitedPage] {
+        try card.citations.map { citation in
+            guard let page = try store.photo(withIdentifier: citation.id) else {
+                throw SemanticSearchError.sourceUnavailable(citation.title)
+            }
+            let storedTitle = page.summaryTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return OllamaQuestionAnswer.CitedPage(
+                page: page,
+                title: storedTitle.isEmpty ? citation.title : storedTitle
+            )
+        }
+    }
+
+    static func citedPages(for card: ContentCard) throws -> [OllamaQuestionAnswer.CitedPage] {
+        try citedPages(for: card, store: OCRIndexStore())
     }
 
     static func search(
