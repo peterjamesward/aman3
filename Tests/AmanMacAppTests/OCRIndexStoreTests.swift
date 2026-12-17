@@ -96,6 +96,35 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(try store.summary().knowledgeEntryCount, 0)
     }
 
+    func testOCRChangesInvalidateCachedSemanticChunks() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let original = makeDocument(
+            asset: "asset-1",
+            position: 0,
+            text: "Council records show a transfer request."
+        )
+        try store.upsert(original)
+        try store.replaceSemanticIndex(
+            for: original.id,
+            contentHash: "old-text",
+            modelVersion: "test-model",
+            chunks: [SemanticIndexChunk(text: "transfer request", vector: [0.5, 0.25])]
+        )
+        XCTAssertEqual(try store.semanticChunks().map(\.text), ["transfer request"])
+
+        try store.upsert(makeDocument(
+            asset: "asset-1",
+            position: 0,
+            text: "A new page of OCR text."
+        ))
+
+        XCTAssertNil(try store.semanticIndexStates()[original.id])
+        XCTAssertTrue(try store.semanticChunks().isEmpty)
+    }
+
     func testKnowledgeEntriesMergePageCitationsAndRemoveStaleLinks() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")

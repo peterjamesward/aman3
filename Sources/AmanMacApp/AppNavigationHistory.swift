@@ -8,6 +8,7 @@ final class AppNavigationHistory: ObservableObject {
         let contentCard: ContentCard?
         let browseSearchQuery: String
         let searchQuery: String
+        let semanticSearchQuery: String
         let knowledgeBaseSearchQuery: String
         let searchTermMode: SearchTermMode
     }

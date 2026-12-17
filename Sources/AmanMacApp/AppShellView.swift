@@ -26,6 +26,8 @@ struct AppShellView: View {
     @State private var browseSearchRequestID = 0
     @State private var searchQuery = ""
     @State private var searchRequestID = 0
+    @State private var semanticSearchQuery = ""
+    @State private var semanticSearchRequestID = 0
     @State private var knowledgeBaseSearchQuery = ""
     @State private var knowledgeBaseSearchRequestID = 0
     @State private var searchTermMode: SearchTermMode = .all
@@ -164,7 +166,9 @@ struct AppShellView: View {
                     HStack(spacing: 12) {
                         Text((selection ?? .overview).title)
                             .font(.title2.weight(.semibold))
-                        Spacer()
+                        if selection != .semanticSearch {
+                            Spacer()
+                        }
 
                         if selection == .overview {
                             Toggle("Sample activity", isOn: $showSampleActivity)
@@ -179,6 +183,14 @@ struct AppShellView: View {
                         } else if selection == .search {
                             SearchTermPicker(selection: $searchTermMode)
                             SearchBar(query: $searchQuery, onSubmit: performSearch)
+                        } else if selection == .semanticSearch {
+                            SearchBar(
+                                query: $semanticSearchQuery,
+                                onSubmit: performSemanticSearch,
+                                placeholder: "Ask a question about your archive",
+                                searchHelp: "Search semantically",
+                                isProminent: true
+                            )
                         } else if selection == .knowledgeBase {
                             SearchBar(
                                 query: $knowledgeBaseSearchQuery,
@@ -232,6 +244,17 @@ struct AppShellView: View {
                             .opacity(selection == .search ? 1 : 0)
                             .allowsHitTesting(selection == .search)
                             .accessibilityHidden(selection != .search)
+                        }
+
+                        if visitedSections.contains(.semanticSearch) {
+                            SemanticSearchView(
+                                searchQuery: $semanticSearchQuery,
+                                searchRequestID: $semanticSearchRequestID,
+                                cardToOpen: $cardToOpen
+                            )
+                            .opacity(selection == .semanticSearch ? 1 : 0)
+                            .allowsHitTesting(selection == .semanticSearch)
+                            .accessibilityHidden(selection != .semanticSearch)
                         }
 
                         if visitedSections.contains(.knowledgeBase) {
@@ -296,6 +319,9 @@ struct AppShellView: View {
         .onChange(of: searchRequestID) { _ in
             recordCurrentNavigation()
         }
+        .onChange(of: semanticSearchRequestID) { _ in
+            recordCurrentNavigation()
+        }
         .onChange(of: knowledgeBaseSearchRequestID) { _ in
             recordCurrentNavigation()
         }
@@ -339,6 +365,9 @@ struct AppShellView: View {
                 contentCard: card,
                 browseSearchQuery: card?.origin == .browse ? "" : browseSearchQuery,
                 searchQuery: card?.routeSearchTerm ?? searchQuery,
+                semanticSearchQuery: card?.origin == .semanticSearch
+                    ? (card?.routeQuestion ?? semanticSearchQuery)
+                    : semanticSearchQuery,
                 knowledgeBaseSearchQuery: knowledgeBaseSearchQuery,
                 searchTermMode: searchTermMode
             )
@@ -349,6 +378,7 @@ struct AppShellView: View {
         selection = destination.section
         browseSearchQuery = destination.browseSearchQuery
         searchQuery = destination.searchQuery
+        semanticSearchQuery = destination.semanticSearchQuery
         knowledgeBaseSearchQuery = destination.knowledgeBaseSearchQuery
         searchTermMode = destination.searchTermMode
         openContentCard = destination.contentCard
@@ -361,6 +391,10 @@ struct AppShellView: View {
             searchRequestID += 1
         case .knowledgeBase:
             knowledgeBaseSearchRequestID += 1
+        case .semanticSearch:
+            if destination.contentCard == nil {
+                semanticSearchRequestID += 1
+            }
         case .overview, .product:
             break
         }
@@ -438,6 +472,7 @@ struct AppShellView: View {
         switch card.origin {
         case .browse: .browse
         case .seek, .ask: .search
+        case .semanticSearch: .semanticSearch
         case .knowledgeBase: .knowledgeBase
         case .paste: .product
         }
@@ -461,6 +496,8 @@ struct AppShellView: View {
             browseSearchQuery = ""
         } else if section(for: card) == .search {
             searchQuery = card.routeSearchTerm ?? ""
+        } else if section(for: card) == .semanticSearch {
+            semanticSearchQuery = card.routeQuestion ?? card.routeSearchTerm ?? ""
         }
     }
 
@@ -561,6 +598,10 @@ struct AppShellView: View {
         knowledgeBaseSearchRequestID += 1
     }
 
+    private func performSemanticSearch() {
+        semanticSearchRequestID += 1
+    }
+
     private func openSettingsWindow() {
         if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
@@ -579,12 +620,11 @@ private struct SearchBar: View {
     let onSubmit: () -> Void
     var placeholder = "Search pages"
     var searchHelp = "Search matching pages"
+    var isProminent = false
 
     var body: some View {
         HStack(spacing: 6) {
-            TextField(placeholder, text: $query)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 250)
+            queryField
                 .accessibilityLabel(placeholder)
                 .onSubmit(onSubmit)
             if !query.isEmpty {
@@ -605,7 +645,35 @@ private struct SearchBar: View {
             .help(searchHelp)
             .accessibilityLabel(searchHelp)
         }
+        .padding(isProminent ? 8 : 0)
+        .frame(maxWidth: isProminent ? .infinity : nil)
+        .background {
+            if isProminent {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.accentColor.opacity(0.08))
+            }
+        }
+        .overlay {
+            if isProminent {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.accentColor.opacity(0.3))
+            }
+        }
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var queryField: some View {
+        if isProminent {
+            TextField(placeholder, text: $query)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .frame(maxWidth: .infinity, minHeight: 34)
+        } else {
+            TextField(placeholder, text: $query)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 250)
+        }
     }
 }
 
@@ -658,6 +726,7 @@ private struct CardParkRow: View {
         case .browse: "photo"
         case .seek: "magnifyingglass"
         case .ask: "text.bubble"
+        case .semanticSearch: "sparkles"
         case .knowledgeBase: "books.vertical"
         case .paste: "doc.on.clipboard"
         }
