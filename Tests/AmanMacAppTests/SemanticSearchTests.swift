@@ -23,6 +23,28 @@ final class SemanticSearchTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testRecentQuestionsAreIsolatedByWindow() {
+        let suiteName = "aman-recent-semantic-questions-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let firstWindow = RecentSemanticQuestions(defaults: defaults, windowID: "window-1")
+        let secondWindow = RecentSemanticQuestions(defaults: defaults, windowID: "window-2")
+
+        firstWindow.record("First window question")
+        secondWindow.record("Second window question")
+
+        XCTAssertEqual(firstWindow.questions, ["First window question"])
+        XCTAssertEqual(secondWindow.questions, ["Second window question"])
+        XCTAssertEqual(
+            RecentSemanticQuestions(
+                defaults: defaults,
+                windowID: "window-1"
+            ).questions,
+            ["First window question"]
+        )
+    }
+
     func testSemanticSearchFindsParaphrasedOCRText() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-semantic-index-\(UUID().uuidString).sqlite")

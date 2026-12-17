@@ -28,7 +28,7 @@ struct AppShellView: View {
     @State private var searchRequestID = 0
     @State private var semanticSearchQuery = ""
     @State private var semanticSearchRequestID = 0
-    @StateObject private var recentSemanticQuestions = RecentSemanticQuestions()
+    @StateObject private var recentSemanticQuestions: RecentSemanticQuestions
     @State private var knowledgeBaseSearchQuery = ""
     @State private var knowledgeBaseSearchRequestID = 0
     @State private var searchTermMode: SearchTermMode = .all
@@ -44,6 +44,15 @@ struct AppShellView: View {
     @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
     @AppStorage("ollamaStartupProblem") private var ollamaStartupProblem = ""
     @AppStorage("settingsSelectedSection") private var settingsSelectedSection = "general"
+
+    init(windowID: String, shouldRestoreOrphans: Bool, navigationHistory: AppNavigationHistory) {
+        self.windowID = windowID
+        self.shouldRestoreOrphans = shouldRestoreOrphans
+        self.navigationHistory = navigationHistory
+        _recentSemanticQuestions = StateObject(
+            wrappedValue: RecentSemanticQuestions(windowID: windowID)
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {

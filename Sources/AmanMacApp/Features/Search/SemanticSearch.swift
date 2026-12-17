@@ -41,6 +41,10 @@ final class RecentSemanticQuestions: ObservableObject {
         questions = defaults.stringArray(forKey: storageKey) ?? []
     }
 
+    convenience init(defaults: UserDefaults = .standard, windowID: String) {
+        self.init(defaults: defaults, storageKey: "recentSemanticQuestions.\(windowID)")
+    }
+
     func record(_ question: String) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
