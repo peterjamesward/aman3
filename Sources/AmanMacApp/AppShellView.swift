@@ -28,6 +28,7 @@ struct AppShellView: View {
     @State private var searchRequestID = 0
     @State private var semanticSearchQuery = ""
     @State private var semanticSearchRequestID = 0
+    @StateObject private var recentSemanticQuestions = RecentSemanticQuestions()
     @State private var knowledgeBaseSearchQuery = ""
     @State private var knowledgeBaseSearchRequestID = 0
     @State private var searchTermMode: SearchTermMode = .all
@@ -189,7 +190,9 @@ struct AppShellView: View {
                                 onSubmit: performSemanticSearch,
                                 placeholder: "Ask a question about your archive",
                                 searchHelp: "Search semantically",
-                                isProminent: true
+                                isProminent: true,
+                                recentQueries: recentSemanticQuestions.questions,
+                                onSelectRecent: selectRecentSemanticQuestion
                             )
                         } else if selection == .knowledgeBase {
                             SearchBar(
@@ -250,7 +253,8 @@ struct AppShellView: View {
                             SemanticSearchView(
                                 searchQuery: $semanticSearchQuery,
                                 searchRequestID: $semanticSearchRequestID,
-                                cardToOpen: $cardToOpen
+                                cardToOpen: $cardToOpen,
+                                recentQuestions: recentSemanticQuestions
                             )
                             .opacity(selection == .semanticSearch ? 1 : 0)
                             .allowsHitTesting(selection == .semanticSearch)
@@ -602,6 +606,11 @@ struct AppShellView: View {
         semanticSearchRequestID += 1
     }
 
+    private func selectRecentSemanticQuestion(_ question: String) {
+        semanticSearchQuery = question
+        performSemanticSearch()
+    }
+
     private func openSettingsWindow() {
         if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
@@ -621,12 +630,37 @@ private struct SearchBar: View {
     var placeholder = "Search pages"
     var searchHelp = "Search matching pages"
     var isProminent = false
+    var recentQueries: [String] = []
+    var onSelectRecent: ((String) -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
             queryField
                 .accessibilityLabel(placeholder)
                 .onSubmit(onSubmit)
+            if let onSelectRecent {
+                Menu {
+                    if recentQueries.isEmpty {
+                        Text("No recent questions")
+                    } else {
+                        ForEach(recentQueries, id: \.self) { question in
+                            Button {
+                                onSelectRecent(question)
+                            } label: {
+                                Text(question)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Recent questions")
+                .accessibilityLabel("Recent questions")
+            }
             if !query.isEmpty {
                 Button {
                     query = ""

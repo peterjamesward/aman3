@@ -24,6 +24,34 @@ struct StoredSemanticChunk: Sendable {
     let vector: [Double]
 }
 
+@MainActor
+final class RecentSemanticQuestions: ObservableObject {
+    static let maximumCount = 10
+    private let defaults: UserDefaults
+    private let storageKey: String
+
+    @Published private(set) var questions: [String]
+
+    init(
+        defaults: UserDefaults = .standard,
+        storageKey: String = "recentSemanticQuestions"
+    ) {
+        self.defaults = defaults
+        self.storageKey = storageKey
+        questions = defaults.stringArray(forKey: storageKey) ?? []
+    }
+
+    func record(_ question: String) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+
+        questions.removeAll { $0.localizedCaseInsensitiveCompare(question) == .orderedSame }
+        questions.insert(question, at: 0)
+        questions = Array(questions.prefix(Self.maximumCount))
+        defaults.set(questions, forKey: storageKey)
+    }
+}
+
 enum OCRTextChunker {
     static let maximumCharacters = 600
 

@@ -2,6 +2,27 @@ import XCTest
 @testable import AmanMacApp
 
 final class SemanticSearchTests: XCTestCase {
+    @MainActor
+    func testRecentQuestionsPersistDeduplicateAndKeepNewestTen() {
+        let suiteName = "aman-recent-semantic-questions-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let recentQuestions = RecentSemanticQuestions(defaults: defaults)
+
+        for index in 0..<RecentSemanticQuestions.maximumCount {
+            recentQuestions.record("Question \(index)")
+        }
+        recentQuestions.record(" question 5 ")
+
+        XCTAssertEqual(recentQuestions.questions.count, RecentSemanticQuestions.maximumCount)
+        XCTAssertEqual(recentQuestions.questions.first, "question 5")
+        XCTAssertFalse(recentQuestions.questions.contains("Question 5"))
+        XCTAssertEqual(
+            RecentSemanticQuestions(defaults: defaults).questions,
+            recentQuestions.questions
+        )
+    }
+
     func testSemanticSearchFindsParaphrasedOCRText() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-semantic-index-\(UUID().uuidString).sqlite")

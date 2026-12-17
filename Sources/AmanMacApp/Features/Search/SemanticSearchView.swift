@@ -5,6 +5,7 @@ struct SemanticSearchView: View {
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
     @Binding var cardToOpen: ContentCardRoute?
+    let recentQuestions: RecentSemanticQuestions
     @StateObject private var retrievalModel = SemanticSearchModel()
     @StateObject private var answerModel = LibrarySearchModel()
     @StateObject private var draftingStyleStore = DraftingStyleStore()
@@ -215,6 +216,7 @@ struct SemanticSearchView: View {
         restoredCitationError = nil
         didSearch = true
         activeQuestion = question
+        recentQuestions.record(question)
         selectedCitationID = nil
         answerModel.search("", matching: .any)
         updateOpenContentCard(.semanticSearch, nil)
