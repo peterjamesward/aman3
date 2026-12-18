@@ -1,6 +1,12 @@
 import SwiftUI
 import AppKit
 
+private struct SearchResultAlbum: Identifiable {
+    let id: String
+    let name: String
+    let matchingPageCount: Int
+}
+
 struct SearchView: View {
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
@@ -10,6 +16,8 @@ struct SearchView: View {
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
+    @State private var albumPrefixFilter = ""
+    @State private var showsAlbumList = true
     @State private var lastOpenedCardRouteID: UUID?
     @State private var pendingCardResultID: String?
     @State private var restoredSeekCard: ContentCard?
@@ -37,8 +45,22 @@ struct SearchView: View {
             } else {
                 GeometryReader { geometry in
                     HSplitView {
+                        if showsAlbumList {
+                            albumList
+                        }
+
                         VStack(spacing: 0) {
                             HStack {
+                                if !showsAlbumList {
+                                    Button {
+                                        showsAlbumList = true
+                                    } label: {
+                                        Image(systemName: "sidebar.left")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Show Albums")
+                                    .accessibilityLabel("Show Albums")
+                                }
                                 Text("Pages")
                                     .font(.headline)
                                 Spacer()
@@ -46,7 +68,7 @@ struct SearchView: View {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
-                                Text("\(model.results.count)")
+                                Text("\(filteredResults.count)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -55,16 +77,23 @@ struct SearchView: View {
 
                             Divider()
 
-                            List(model.results, selection: $model.selectedResultID) { result in
-                                PhotoListRow(
-                                    page: result.document,
-                                    isCited: model.citedPages.contains(where: { $0.id == result.id }),
-                                    previewSearchQuery: searchQuery
+                            if filteredResults.isEmpty {
+                                emptyMessage(
+                                    "No pages in matching albums",
+                                    detail: "Try a different album prefix."
                                 )
-                                    .appListRow(isSelected: model.selectedResultID == result.id)
-                                    .tag(result.id as String?)
+                            } else {
+                                List(filteredResults, selection: $model.selectedResultID) { result in
+                                    PhotoListRow(
+                                        page: result.document,
+                                        isCited: model.citedPages.contains(where: { $0.id == result.id }),
+                                        previewSearchQuery: searchQuery
+                                    )
+                                        .appListRow(isSelected: model.selectedResultID == result.id)
+                                        .tag(result.id as String?)
+                                }
+                                .appListSurface()
                             }
-                            .appListSurface()
                         }
                         .frame(
                             minWidth: 180,
@@ -79,13 +108,13 @@ struct SearchView: View {
                 }
             }
         }
-        .onChange(of: model.results.map(\.id)) { _ in
+        .onChange(of: filteredResults.map(\.id)) { resultIDs in
             if let pendingCardResultID,
-               model.results.contains(where: { $0.id == pendingCardResultID }) {
+               resultIDs.contains(pendingCardResultID) {
                 model.selectedResultID = pendingCardResultID
                 self.pendingCardResultID = nil
-            } else if !model.results.contains(where: { $0.id == model.selectedResultID }) {
-                model.selectedResultID = model.results.first?.id
+            } else if !resultIDs.contains(model.selectedResultID ?? "") {
+                model.selectedResultID = resultIDs.first
             }
         }
         .onChange(of: searchQuery) { query in
@@ -116,6 +145,97 @@ struct SearchView: View {
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             model.refresh()
         }
+    }
+
+    private var albumList: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack {
+                    Text("Albums")
+                        .font(.headline)
+                    Spacer(minLength: 0)
+                    Button {
+                        showsAlbumList = false
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Hide Albums")
+                    .accessibilityLabel("Hide Albums")
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Filter albums by prefix", text: $albumPrefixFilter)
+                        .textFieldStyle(.plain)
+                        .accessibilityLabel("Filter albums by prefix")
+                        .onExitCommand { albumPrefixFilter = "" }
+                    if !albumPrefixFilter.isEmpty {
+                        Button {
+                            albumPrefixFilter = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear album prefix filter")
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            if filteredAlbums.isEmpty {
+                emptyMessage(
+                    albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "No albums in these results"
+                        : "No matching albums",
+                    detail: "Try a different album prefix."
+                )
+            } else {
+                List(filteredAlbums) { album in
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                        Text(album.name)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(album.matchingPageCount)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .appListSurface()
+            }
+        }
+        .frame(minWidth: 180, idealWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var filteredAlbums: [SearchResultAlbum] {
+        var albumsByID: [String: SearchResultAlbum] = [:]
+        for result in filteredResults {
+            guard let albumID = result.document.hierarchyIdentifiers.last,
+                  let albumName = result.document.hierarchy.last else { continue }
+            let pageCount = (albumsByID[albumID]?.matchingPageCount ?? 0) + 1
+            albumsByID[albumID] = SearchResultAlbum(
+                id: albumID,
+                name: albumName,
+                matchingPageCount: pageCount
+            )
+        }
+        return albumsByID.values.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private var filteredResults: [OCRSearchResult] {
+        LibrarySearchModel.filterResults(model.results, byAlbumPrefix: albumPrefixFilter)
     }
 
     private func emptyMessage(_ title: String, detail: String) -> some View {
@@ -199,7 +319,7 @@ struct SearchView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(
                         model.isAsking
-                            || model.results.isEmpty
+                            || filteredResults.isEmpty
                             || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
                 }
@@ -319,7 +439,7 @@ struct SearchView: View {
         updateOpenContentCard(.search, nil)
         model.ask(
             question,
-            using: model.results.map(\.document),
+            using: filteredResults.map(\.document),
             draftingInstructions: selectedDraftingStyle?.instructions ?? "",
             baseURL: ollamaURL,
             model: selectedModel,

@@ -29,6 +29,17 @@ final class LibrarySearchModel: ObservableObject {
         results.first { $0.id == selectedResultID }
     }
 
+    nonisolated static func filterResults(
+        _ results: [OCRSearchResult],
+        byAlbumPrefix prefix: String
+    ) -> [OCRSearchResult] {
+        let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prefix.isEmpty else { return results }
+        return results.filter {
+            BrowseNode.matchesAlbumPrefix($0.document.hierarchy.last ?? "", prefix: prefix)
+        }
+    }
+
     func refresh() {
         search(requestedQuery, matching: requestedTermMode)
     }

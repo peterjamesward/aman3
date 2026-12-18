@@ -1,5 +1,51 @@
 import SwiftUI
 
+private struct BrowseColumnResizeHandle: View {
+    @Binding var width: CGFloat
+    @State private var startingWidth: CGFloat?
+
+    private let minimumWidth: CGFloat = 150
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.25))
+            .frame(width: 5)
+            .overlay {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.4))
+                    .frame(width: 1)
+            }
+            .contentShape(Rectangle())
+            .frame(maxHeight: .infinity)
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        let initialWidth = startingWidth ?? width
+                        if startingWidth == nil {
+                            startingWidth = initialWidth
+                        }
+                        width = max(minimumWidth, initialWidth + value.translation.width)
+                    }
+                    .onEnded { _ in
+                        startingWidth = nil
+                    }
+            )
+            .help("Drag to resize column")
+            .accessibilityLabel("Resize column")
+            .accessibilityValue("\(Int(width)) points")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    width += 20
+                case .decrement:
+                    width = max(minimumWidth, width - 20)
+                @unknown default:
+                    break
+                }
+            }
+    }
+}
+
 struct BrowseView: View {
     private enum HierarchyLayout: Equatable {
         case tree
@@ -13,6 +59,7 @@ struct BrowseView: View {
     @StateObject private var model = LibraryBrowserModel()
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @State private var hierarchyLayout = HierarchyLayout.tree
+    @State private var hierarchyColumnWidths: [Int: CGFloat] = [:]
     @State private var lastOpenedCardRouteID: UUID?
     @Binding var searchQuery: String
     @Binding var searchRequestID: Int
@@ -68,12 +115,12 @@ struct BrowseView: View {
                         .appListSurface()
                     }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Divider()
 
                 photoList
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
 
@@ -252,30 +299,10 @@ struct BrowseView: View {
     }
 
     private func paneHeader(_ title: String, showsHierarchyLayoutToggle: Bool = false) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer()
-                if showsHierarchyLayoutToggle {
-                    hierarchyLayoutButton(
-                        .tree,
-                        symbol: "list.bullet.indent",
-                        label: "Tree view"
-                    )
-                    hierarchyLayoutButton(
-                        .columns,
-                        symbol: "rectangle.split.3x1",
-                        label: "Column view"
-                    )
-                }
-                if model.isLoading || model.isSearching {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
             if showsHierarchyLayoutToggle {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -296,42 +323,98 @@ struct BrowseView: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
                 .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+            } else {
+                Spacer()
+            }
+            if showsHierarchyLayoutToggle {
+                hierarchyLayoutButton(
+                    .tree,
+                    symbol: "list.bullet.indent",
+                    label: "Tree view"
+                )
+                hierarchyLayoutButton(
+                    .columns,
+                    symbol: "rectangle.split.3x1",
+                    label: "Column view"
+                )
+            }
+            if model.isLoading || model.isSearching {
+                ProgressView()
+                    .controlSize(.small)
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
     private var hierarchyColumnView: some View {
         let columns = model.hierarchyColumns(for: hierarchyForDisplay)
-        return ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(Array(columns.enumerated()), id: \.offset) { column, nodes in
-                    List {
-                        ForEach(nodes) { node in
-                            Button {
-                                model.selectedCollectionID = node.id
-                            } label: {
-                                hierarchyNodeLabel(node)
-                                    .appListRow(isSelected: model.isOnSelectedHierarchyPath(
-                                        node.id,
-                                        in: hierarchyForDisplay
-                                    ))
+        return GeometryReader { geometry in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(columns.enumerated()), id: \.offset) { column, nodes in
+                        List {
+                            ForEach(nodes) { node in
+                                Button {
+                                    model.selectedCollectionID = node.id
+                                } label: {
+                                    hierarchyNodeLabel(node)
+                                        .appListRow(isSelected: model.isOnSelectedHierarchyPath(
+                                            node.id,
+                                            in: hierarchyForDisplay
+                                        ))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .appListSurface()
+                        .frame(width: hierarchyColumnWidth(
+                            at: column,
+                            count: columns.count,
+                            availableWidth: geometry.size.width
+                        ))
+                        .frame(maxHeight: .infinity)
+
+                        if column < columns.count - 1 {
+                            BrowseColumnResizeHandle(
+                                width: hierarchyColumnWidthBinding(at: column)
+                            )
                         }
                     }
-                    .appListSurface()
-                    .frame(width: 230)
-                    .frame(maxHeight: .infinity)
-
-                    if column < columns.count - 1 {
-                        Divider()
-                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func hierarchyColumnWidth(
+        at index: Int,
+        count: Int,
+        availableWidth: CGFloat
+    ) -> CGFloat {
+        let defaultWidth: CGFloat = 230
+        guard index == count - 1 else {
+            return hierarchyColumnWidths[index] ?? defaultWidth
+        }
+
+        let precedingWidth = (0..<index).reduce(CGFloat.zero) { total, precedingIndex in
+            total + (hierarchyColumnWidths[precedingIndex] ?? defaultWidth)
+        }
+        let dividerWidth: CGFloat = 5
+        let dividerCount = CGFloat(max(0, count - 1))
+        return max(defaultWidth, availableWidth - precedingWidth - dividerWidth * dividerCount)
+    }
+
+    private func hierarchyColumnWidthBinding(at index: Int) -> Binding<CGFloat> {
+        Binding(
+            get: { hierarchyColumnWidths[index] ?? 230 },
+            set: { hierarchyColumnWidths[index] = $0 }
+        )
     }
 
     private func hierarchyLayoutButton(
