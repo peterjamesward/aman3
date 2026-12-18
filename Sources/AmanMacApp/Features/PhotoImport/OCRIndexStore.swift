@@ -150,7 +150,7 @@ final class OCRIndexStore {
                 UPDATE photos
                 SET folder_identifier = ?, image_name = ?, hierarchy_json = ?,
                     hierarchy_ids_json = ?, album_position = ?, archive_fields_json = ?,
-                    updated_at = ?
+                    creation_date = ?, updated_at = ?
                 WHERE asset_identifier = ? AND album_identifier = ?
                 """)
             defer { sqlite3_finalize(update) }
@@ -160,9 +160,10 @@ final class OCRIndexStore {
             bind(try encode(document.hierarchyIdentifiers), to: update, at: 4)
             sqlite3_bind_int64(update, 5, Int64(document.albumPosition))
             bind(try encode(document.archiveFields), to: update, at: 6)
-            sqlite3_bind_double(update, 7, Date().timeIntervalSince1970)
-            bind(document.sourceAssetIdentifier, to: update, at: 8)
-            bind(albumIdentifier, to: update, at: 9)
+            bind(document.creationDate, to: update, at: 7)
+            sqlite3_bind_double(update, 8, Date().timeIntervalSince1970)
+            bind(document.sourceAssetIdentifier, to: update, at: 9)
+            bind(albumIdentifier, to: update, at: 10)
             try stepDone(update)
 
             guard sqlite3_changes(database) > 0 else { return }
@@ -190,8 +191,9 @@ final class OCRIndexStore {
                 INSERT INTO photos (
                     id, asset_identifier, album_identifier, folder_identifier,
                     image_name, hierarchy_json, hierarchy_ids_json, album_position,
-                    archive_fields_json, ocr_text, text_blocks_json, imported_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    archive_fields_json, ocr_text, text_blocks_json, imported_at,
+                    creation_date, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(asset_identifier, album_identifier) DO UPDATE SET
                     id = excluded.id,
                     folder_identifier = excluded.folder_identifier,
@@ -209,6 +211,7 @@ final class OCRIndexStore {
                     knowledge_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_prompt_version END,
                     ocr_text = excluded.ocr_text,
                     text_blocks_json = excluded.text_blocks_json,
+                    creation_date = excluded.creation_date,
                     updated_at = excluded.updated_at
                 """)
             defer { sqlite3_finalize(insert) }
@@ -225,7 +228,8 @@ final class OCRIndexStore {
             bind(document.text, to: insert, at: 10)
             bind(try encode(document.textBlocks), to: insert, at: 11)
             sqlite3_bind_double(insert, 12, document.importedAt.timeIntervalSince1970)
-            sqlite3_bind_double(insert, 13, Date().timeIntervalSince1970)
+            bind(document.creationDate, to: insert, at: 13)
+            sqlite3_bind_double(insert, 14, Date().timeIntervalSince1970)
             try stepDone(insert)
 
             try updateSearchIndex(photoID: document.id)
@@ -1029,7 +1033,7 @@ final class OCRIndexStore {
             let document = try readDocument(statement, startingAt: 0)
             results.append(OCRSearchResult(
                 document: document,
-                snippet: columnText(statement, 15)
+                snippet: columnText(statement, 16)
             ))
         }
         return results
@@ -1038,7 +1042,7 @@ final class OCRIndexStore {
     private static let documentColumns = """
         p.id, p.asset_identifier, p.image_name, p.hierarchy_json,
         p.hierarchy_ids_json, p.album_position, p.archive_fields_json,
-        p.ocr_text, p.text_blocks_json, p.imported_at,
+        p.ocr_text, p.text_blocks_json, p.imported_at, p.creation_date,
         p.summary_title, p.summary_text, p.summary_model, p.summary_prompt_version,
         p.possible_author
         """
@@ -1066,6 +1070,7 @@ final class OCRIndexStore {
                 ocr_text TEXT NOT NULL,
                 text_blocks_json TEXT NOT NULL,
                 imported_at REAL NOT NULL,
+                creation_date REAL,
                 updated_at REAL NOT NULL,
                 summary_title TEXT,
                 summary_text TEXT,
@@ -1142,6 +1147,7 @@ final class OCRIndexStore {
         try ensureColumn("summary_title", declaration: "TEXT")
         try ensureColumn("summary_text", declaration: "TEXT")
         try ensureColumn("possible_author", declaration: "TEXT")
+        try ensureColumn("creation_date", declaration: "REAL")
         try ensureColumn("summary_model", declaration: "TEXT")
         try ensureColumn("summary_prompt_version", declaration: "INTEGER")
         try ensureColumn("knowledge_model", declaration: "TEXT")
@@ -1318,7 +1324,8 @@ final class OCRIndexStore {
                     archiveFields: document.archiveFields,
                     text: document.text,
                     textBlocks: document.textBlocks,
-                    importedAt: document.importedAt
+                    importedAt: document.importedAt,
+                    creationDate: document.creationDate
                 )
                 try upsert(migrated)
             }
@@ -1433,13 +1440,14 @@ final class OCRIndexStore {
             text: columnText(statement, offset + 7),
             textBlocks: try decode(columnText(statement, offset + 8)),
             importedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 9)),
-            summaryTitle: optionalColumnText(statement, offset + 10),
-            summaryText: optionalColumnText(statement, offset + 11),
-            possibleAuthor: optionalColumnText(statement, offset + 14),
-            summaryModel: optionalColumnText(statement, offset + 12),
-            summaryPromptVersion: sqlite3_column_type(statement, offset + 13) == SQLITE_NULL
+            creationDate: optionalColumnDate(statement, offset + 10),
+            summaryTitle: optionalColumnText(statement, offset + 11),
+            summaryText: optionalColumnText(statement, offset + 12),
+            possibleAuthor: optionalColumnText(statement, offset + 15),
+            summaryModel: optionalColumnText(statement, offset + 13),
+            summaryPromptVersion: sqlite3_column_type(statement, offset + 14) == SQLITE_NULL
                 ? nil
-                : Int(sqlite3_column_int64(statement, offset + 13))
+                : Int(sqlite3_column_int64(statement, offset + 14))
         )
     }
 
@@ -1505,6 +1513,14 @@ final class OCRIndexStore {
         bind(value, to: statement, at: index)
     }
 
+    private func bind(_ value: Date?, to statement: OpaquePointer, at index: Int32) {
+        guard let value else {
+            sqlite3_bind_null(statement, index)
+            return
+        }
+        sqlite3_bind_double(statement, index, value.timeIntervalSince1970)
+    }
+
     private func columnText(_ statement: OpaquePointer, _ index: Int32) -> String {
         guard let value = sqlite3_column_text(statement, index) else { return "" }
         return String(cString: value)
@@ -1513,6 +1529,11 @@ final class OCRIndexStore {
     private func optionalColumnText(_ statement: OpaquePointer, _ index: Int32) -> String? {
         guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         return columnText(statement, index)
+    }
+
+    private func optionalColumnDate(_ statement: OpaquePointer, _ index: Int32) -> Date? {
+        guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
+        return Date(timeIntervalSince1970: sqlite3_column_double(statement, index))
     }
 
     private func encode<Value: Encodable>(_ value: Value) throws -> String {

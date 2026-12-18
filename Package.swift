@@ -15,9 +15,6 @@ let package = Package(
             name: "AmanMacApp",
             dependencies: [
                 .product(name: "MarkdownUI", package: "swift-markdown-ui")
-            ],
-            swiftSettings: [
-                .unsafeFlags(["-no-whole-module-optimization"], .when(configuration: .release))
             ]
         ),
         .testTarget(name: "AmanMacAppTests", dependencies: ["AmanMacApp"])

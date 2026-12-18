@@ -5,6 +5,7 @@ final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var hierarchy: [BrowseNode] = []
     @Published private(set) var photos: [OCRSearchDocument] = []
     @Published private(set) var matchingPages: [OCRSearchDocument]?
+    @Published private(set) var albumPrefixFilter = ""
     @Published private(set) var activeSearchQuery = ""
     @Published private(set) var activeSearchTermMode: SearchTermMode = .all
     @Published var selectedCollectionID: String?
@@ -141,6 +142,26 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
+    func updateAlbumPrefixFilter(_ prefix: String, showInnerFolders: Bool) {
+        guard prefix != albumPrefixFilter else { return }
+        albumPrefixFilter = prefix
+
+        let visibleHierarchy = hierarchyForDisplay(showInnerFolders: showInnerFolders)
+        let visibleCollectionIDs = Set(allNodes(in: visibleHierarchy).map(\.id))
+        if let selectedCollectionID, !visibleCollectionIDs.contains(selectedCollectionID) {
+            let path = selectedHierarchyPath(in: hierarchy)
+            self.selectedCollectionID = path.reversed().first {
+                visibleCollectionIDs.contains($0.id)
+            }?.id ?? visibleHierarchy.first?.id
+        }
+
+        let pages = visiblePages
+        if let selectedPhotoID, pages.contains(where: { $0.id == selectedPhotoID }) {
+            return
+        }
+        selectedPhotoID = pages.first?.id
+    }
+
     func showPage(withID pageID: String) async {
         searchTask?.cancel()
         do {
@@ -154,6 +175,7 @@ final class LibraryBrowserModel: ObservableObject {
 
             matchingPages = [page]
             activeSearchQuery = ""
+            albumPrefixFilter = ""
             searchErrorMessage = nil
             errorMessage = nil
             selectedPhotoID = page.id
@@ -173,36 +195,59 @@ final class LibraryBrowserModel: ObservableObject {
     }
 
     var visiblePages: [OCRSearchDocument] {
-        guard let matchingPages else { return photos }
-        guard let selectedCollectionID else { return matchingPages }
-        return matchingPages.filter { $0.hierarchyIdentifiers.contains(selectedCollectionID) }
+        let sourcePages = matchingPages ?? photos
+        return sourcePages.filter { page in
+            let inSelectedCollection = selectedCollectionID.map {
+                page.hierarchyIdentifiers.contains($0)
+            } ?? true
+            return inSelectedCollection
+                && BrowseNode.matchesAlbumPrefix(page.hierarchy.last ?? "", prefix: albumPrefixFilter)
+        }
+    }
+
+    var hasAlbumPrefixFilter: Bool {
+        !albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var displayedHierarchy: [BrowseNode] {
-        guard let matchingPages else { return hierarchy }
-        var matchCountByCollection: [String: Int] = [:]
-        for page in matchingPages {
-            for identifier in page.hierarchyIdentifiers {
-                matchCountByCollection[identifier, default: 0] += 1
+        let hierarchy: [BrowseNode]
+        if let matchingPages {
+            var matchCountByCollection: [String: Int] = [:]
+            for page in matchingPages {
+                for identifier in page.hierarchyIdentifiers {
+                    matchCountByCollection[identifier, default: 0] += 1
+                }
             }
+
+            func filterBySearch(_ nodes: [BrowseNode]) -> [BrowseNode] {
+                nodes.compactMap { node in
+                    guard let matchCount = matchCountByCollection[node.id] else { return nil }
+                    let children = filterBySearch(node.children ?? [])
+                    return BrowseNode(
+                        id: node.id,
+                        parentID: node.parentID,
+                        name: node.name,
+                        kind: node.kind,
+                        photoCount: matchCount,
+                        hierarchy: node.hierarchy,
+                        children: children.isEmpty ? nil : children
+                    )
+                }
+            }
+            hierarchy = filterBySearch(self.hierarchy)
+        } else {
+            hierarchy = self.hierarchy
         }
 
-        func filter(_ nodes: [BrowseNode]) -> [BrowseNode] {
-            nodes.compactMap { node in
-                guard let matchCount = matchCountByCollection[node.id] else { return nil }
-                let children = filter(node.children ?? [])
-                return BrowseNode(
-                    id: node.id,
-                    parentID: node.parentID,
-                    name: node.name,
-                    kind: node.kind,
-                    photoCount: matchCount,
-                    hierarchy: node.hierarchy,
-                    children: children.isEmpty ? nil : children
-                )
-            }
-        }
-        return filter(hierarchy)
+        let prefix = albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prefix.isEmpty else { return hierarchy }
+        return hierarchy.compactMap { $0.filteringAlbums(byPrefix: prefix) }
+    }
+
+    func hierarchyForDisplay(showInnerFolders: Bool) -> [BrowseNode] {
+        let hierarchy = displayedHierarchy
+        guard !showInnerFolders else { return hierarchy }
+        return hierarchy.map { $0.flatteningInnerFolders() }
     }
 
     var selectedNode: BrowseNode? {
@@ -216,7 +261,27 @@ final class LibraryBrowserModel: ObservableObject {
         return find(hierarchy)
     }
 
-    var selectedHierarchyPath: [BrowseNode] {
+    func hierarchyColumns(for displayedHierarchy: [BrowseNode]) -> [[BrowseNode]] {
+        var columns = [displayedHierarchy]
+        for node in selectedHierarchyPath(in: displayedHierarchy) {
+            guard let children = node.children else { break }
+            columns.append(children)
+        }
+        return columns
+    }
+
+    func isOnSelectedHierarchyPath(_ nodeID: String, in displayedHierarchy: [BrowseNode]) -> Bool {
+        selectedHierarchyPath(in: displayedHierarchy).contains { $0.id == nodeID }
+    }
+
+    func updateInnerFolderVisibility(showInnerFolders: Bool) {
+        guard !showInnerFolders else { return }
+        let path = selectedHierarchyPath(in: hierarchy)
+        guard path.count > 1, path.last?.kind == .folder else { return }
+        selectedCollectionID = path.first?.id
+    }
+
+    private func selectedHierarchyPath(in nodes: [BrowseNode]) -> [BrowseNode] {
         func find(_ nodes: [BrowseNode], path: [BrowseNode]) -> [BrowseNode]? {
             for node in nodes {
                 let currentPath = path + [node]
@@ -225,19 +290,10 @@ final class LibraryBrowserModel: ObservableObject {
             }
             return nil
         }
-        return find(displayedHierarchy, path: []) ?? []
+        return find(nodes, path: []) ?? []
     }
 
-    var hierarchyColumns: [[BrowseNode]] {
-        var columns = [displayedHierarchy]
-        for node in selectedHierarchyPath {
-            guard let children = node.children else { break }
-            columns.append(children)
-        }
-        return columns
-    }
-
-    func isOnSelectedHierarchyPath(_ nodeID: String) -> Bool {
-        selectedHierarchyPath.contains { $0.id == nodeID }
+    private func allNodes(in nodes: [BrowseNode]) -> [BrowseNode] {
+        nodes.flatMap { [$0] + allNodes(in: $0.children ?? []) }
     }
 }

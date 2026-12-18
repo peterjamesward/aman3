@@ -68,6 +68,7 @@ struct SettingsView: View {
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage("compactLayout") private var compactLayout = false
+    @AppStorage("showInnerFolders") private var showInnerFolders = true
     @AppStorage("sortViewsAlphabetically") private var sortViewsAlphabetically = false
     @AppStorage("mystExportBibTeX") private var mystExportBibTeX = false
     @AppStorage("mystAuthorName") private var mystAuthorName = ""
@@ -152,6 +153,11 @@ struct SettingsView: View {
                         Text("Compact").tag(true)
                     }
                     .pickerStyle(.segmented)
+
+                    Toggle("Show inner folders", isOn: $showInnerFolders)
+                    Text("Show nested folders in the Photos browser.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)

@@ -29,6 +29,7 @@ struct OCRSearchDocument: Codable, Identifiable, Sendable {
     let text: String
     let textBlocks: [OCRTextBlock]
     let importedAt: Date
+    var creationDate: Date? = nil
     var summaryTitle: String? = nil
     var summaryText: String? = nil
     var possibleAuthor: String? = nil
@@ -48,6 +49,7 @@ extension OCRSearchDocument {
         case text
         case textBlocks
         case importedAt
+        case creationDate
         case summaryTitle
         case summaryText
         case possibleAuthor
@@ -71,6 +73,7 @@ extension OCRSearchDocument {
             text: try container.decode(String.self, forKey: .text),
             textBlocks: try container.decodeIfPresent([OCRTextBlock].self, forKey: .textBlocks) ?? [],
             importedAt: try container.decode(Date.self, forKey: .importedAt),
+            creationDate: try container.decodeIfPresent(Date.self, forKey: .creationDate),
             summaryTitle: try container.decodeIfPresent(String.self, forKey: .summaryTitle),
             summaryText: try container.decodeIfPresent(String.self, forKey: .summaryText),
             possibleAuthor: try container.decodeIfPresent(String.self, forKey: .possibleAuthor),
@@ -143,6 +146,50 @@ struct BrowseNode: Hashable, Identifiable, Sendable {
     let photoCount: Int
     let hierarchy: [String]
     let children: [BrowseNode]?
+
+    static func matchesAlbumPrefix(_ albumName: String, prefix: String) -> Bool {
+        let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        return prefix.isEmpty
+            || albumName.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+    }
+
+    func filteringAlbums(byPrefix prefix: String) -> BrowseNode? {
+        let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prefix.isEmpty else { return self }
+        if kind == .album {
+            return Self.matchesAlbumPrefix(name, prefix: prefix) ? self : nil
+        }
+
+        let children = (children ?? []).compactMap { $0.filteringAlbums(byPrefix: prefix) }
+        guard !children.isEmpty else { return nil }
+        return BrowseNode(
+            id: id,
+            parentID: parentID,
+            name: name,
+            kind: kind,
+            photoCount: children.reduce(0) { $0 + $1.photoCount },
+            hierarchy: hierarchy,
+            children: children
+        )
+    }
+
+    func flatteningInnerFolders() -> BrowseNode {
+        guard kind == .folder else { return self }
+        let visibleChildren = (children ?? []).flatMap { child in
+            child.kind == .folder
+                ? child.flatteningInnerFolders().children ?? []
+                : [child]
+        }
+        return BrowseNode(
+            id: id,
+            parentID: parentID,
+            name: name,
+            kind: kind,
+            photoCount: photoCount,
+            hierarchy: hierarchy,
+            children: visibleChildren.isEmpty ? nil : visibleChildren
+        )
+    }
 }
 
 struct PhotoImportResult: Sendable {

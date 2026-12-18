@@ -18,8 +18,20 @@ struct BrowseView: View {
     @Binding var searchRequestID: Int
     @Binding var searchTermMode: SearchTermMode
     @Binding var cardToOpen: ContentCardRoute?
+    @AppStorage("showInnerFolders") private var showInnerFolders = true
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
+
+    private var hierarchyForDisplay: [BrowseNode] {
+        model.hierarchyForDisplay(showInnerFolders: showInnerFolders)
+    }
+
+    private var albumPrefixBinding: Binding<String> {
+        Binding(
+            get: { model.albumPrefixFilter },
+            set: { model.updateAlbumPrefixFilter($0, showInnerFolders: showInnerFolders) }
+        )
+    }
 
     var body: some View {
         HSplitView {
@@ -32,15 +44,22 @@ struct BrowseView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let searchErrorMessage = model.searchErrorMessage {
                         emptyMessage("Search failed", detail: searchErrorMessage)
-                    } else if model.displayedHierarchy.isEmpty && !hasSearchQuery {
+                    } else if hierarchyForDisplay.isEmpty && model.hasAlbumPrefixFilter {
+                        emptyMessage(
+                            "No matching albums",
+                            detail: hasSearchQuery
+                                ? "Try a different search term or album prefix."
+                                : "Try a different album prefix."
+                        )
+                    } else if hierarchyForDisplay.isEmpty && !hasSearchQuery {
                         emptyMessage("No imported photos", detail: "Import a Photos folder to browse its hierarchy.")
-                    } else if model.displayedHierarchy.isEmpty {
+                    } else if hierarchyForDisplay.isEmpty {
                         emptyMessage("No matching pages", detail: "Try a different search term.")
                     } else if hierarchyLayout == .columns {
                         hierarchyColumnView
                     } else {
                         List(selection: $model.selectedCollectionID) {
-                            OutlineGroup(model.displayedHierarchy, children: \.children) { node in
+                            OutlineGroup(hierarchyForDisplay, children: \.children) { node in
                                 hierarchyNodeLabel(node)
                                     .appListRow(isSelected: model.selectedCollectionID == node.id)
                                     .tag(node.id as String?)
@@ -82,6 +101,9 @@ struct BrowseView: View {
             Task {
                 await model.loadPhotos(in: collectionID, model: selectedSummaryModel)
             }
+        }
+        .onChange(of: showInnerFolders) { showInnerFolders in
+            model.updateInnerFolderVisibility(showInnerFolders: showInnerFolders)
         }
         .onChange(of: searchQuery) { query in
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -202,10 +224,16 @@ struct BrowseView: View {
                         emptyMessage("Could not load pages", detail: errorMessage)
                     } else {
                         emptyMessage(
-                            hasSearchQuery ? "No matching pages" : "No pages in this selection",
-                            detail: hasSearchQuery
-                                ? "Try a different search term."
-                                : "Select an album or folder containing pages."
+                            hasSearchQuery || model.hasAlbumPrefixFilter
+                                ? "No matching pages"
+                                : "No pages in this selection",
+                            detail: hasSearchQuery && model.hasAlbumPrefixFilter
+                                ? "Try a different search term or album prefix."
+                                : hasSearchQuery
+                                    ? "Try a different search term."
+                                    : model.hasAlbumPrefixFilter
+                                        ? "Try a different album prefix."
+                                        : "Select an album or folder containing pages."
                         )
                     }
                 } else {
@@ -224,35 +252,59 @@ struct BrowseView: View {
     }
 
     private func paneHeader(_ title: String, showsHierarchyLayoutToggle: Bool = false) -> some View {
-        HStack {
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-            Spacer()
-            if showsHierarchyLayoutToggle {
-                hierarchyLayoutButton(
-                    .tree,
-                    symbol: "list.bullet.indent",
-                    label: "Tree view"
-                )
-                hierarchyLayoutButton(
-                    .columns,
-                    symbol: "rectangle.split.3x1",
-                    label: "Column view"
-                )
+        VStack(spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                if showsHierarchyLayoutToggle {
+                    hierarchyLayoutButton(
+                        .tree,
+                        symbol: "list.bullet.indent",
+                        label: "Tree view"
+                    )
+                    hierarchyLayoutButton(
+                        .columns,
+                        symbol: "rectangle.split.3x1",
+                        label: "Column view"
+                    )
+                }
+                if model.isLoading || model.isSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                }
             }
-            if model.isLoading || model.isSearching {
-                ProgressView()
-                    .controlSize(.small)
+
+            if showsHierarchyLayoutToggle {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Filter albums by prefix", text: albumPrefixBinding)
+                        .textFieldStyle(.plain)
+                        .accessibilityLabel("Filter albums by prefix")
+                    if !model.albumPrefixFilter.isEmpty {
+                        Button {
+                            model.updateAlbumPrefixFilter("", showInnerFolders: showInnerFolders)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear album prefix filter")
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
             }
         }
-
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
     private var hierarchyColumnView: some View {
-        let columns = model.hierarchyColumns
+        let columns = model.hierarchyColumns(for: hierarchyForDisplay)
         return ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(Array(columns.enumerated()), id: \.offset) { column, nodes in
@@ -262,7 +314,10 @@ struct BrowseView: View {
                                 model.selectedCollectionID = node.id
                             } label: {
                                 hierarchyNodeLabel(node)
-                                    .appListRow(isSelected: model.isOnSelectedHierarchyPath(node.id))
+                                    .appListRow(isSelected: model.isOnSelectedHierarchyPath(
+                                        node.id,
+                                        in: hierarchyForDisplay
+                                    ))
                             }
                             .buttonStyle(.plain)
                         }

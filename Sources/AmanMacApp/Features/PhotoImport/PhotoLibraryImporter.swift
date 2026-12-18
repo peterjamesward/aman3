@@ -105,7 +105,8 @@ enum PhotoLibraryImporter {
                 archiveFields: ArchiveAlbumFields.parse(item.hierarchy.last ?? ""),
                 text: "",
                 textBlocks: [],
-                importedAt: Date()
+                importedAt: Date(),
+                creationDate: item.asset.creationDate
             )
             if try store.containsProcessedImage(
                 assetIdentifier: item.asset.localIdentifier,
@@ -161,7 +162,8 @@ enum PhotoLibraryImporter {
                     archiveFields: location.archiveFields,
                     text: recognizedText.text,
                     textBlocks: recognizedText.blocks,
-                    importedAt: Date()
+                    importedAt: Date(),
+                    creationDate: location.creationDate
                 )
             } catch is CancellationError {
                 return importResult(

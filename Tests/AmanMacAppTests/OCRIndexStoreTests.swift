@@ -9,10 +9,12 @@ final class OCRIndexStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: databaseURL) }
         let store = try OCRIndexStore(databaseURL: databaseURL)
 
+        let creationDate = Date(timeIntervalSince1970: 1_700_000_000)
         let first = makeDocument(
             asset: "asset-1",
             position: 0,
-            text: "Council records show a transfer request."
+            text: "Council records show a transfer request.",
+            creationDate: creationDate
         )
         let second = makeDocument(
             asset: "asset-2",
@@ -28,6 +30,7 @@ final class OCRIndexStoreTests: XCTestCase {
             [0, 1]
         )
         XCTAssertEqual(try store.photo(withIdentifier: second.id)?.id, second.id)
+        XCTAssertEqual(try store.photo(withIdentifier: first.id)?.creationDate, creationDate)
         XCTAssertNil(try store.photo(withIdentifier: "missing-page"))
         XCTAssertEqual(
             try store.summary(),
@@ -332,7 +335,13 @@ final class OCRIndexStoreTests: XCTestCase {
         try createLegacyPhotosTable(at: databaseURL)
 
         let store = try OCRIndexStore(databaseURL: databaseURL)
-        let document = makeDocument(asset: "asset-1", position: 0, text: "A page with searchable text.")
+        let creationDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let document = makeDocument(
+            asset: "asset-1",
+            position: 0,
+            text: "A page with searchable text.",
+            creationDate: creationDate
+        )
         try store.upsert(document)
         XCTAssertTrue(try store.saveSummary(
             for: document.id,
@@ -348,6 +357,10 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(
             try store.photos(inCollectionIdentifier: "folder-1").first?.possibleAuthor,
             "Grace Hopper"
+        )
+        XCTAssertEqual(
+            try store.photos(inCollectionIdentifier: "folder-1").first?.creationDate,
+            creationDate
         )
     }
 
@@ -396,7 +409,12 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
     }
 
-    private func makeDocument(asset: String, position: Int, text: String) -> OCRSearchDocument {
+    private func makeDocument(
+        asset: String,
+        position: Int,
+        text: String,
+        creationDate: Date? = nil
+    ) -> OCRSearchDocument {
         let hierarchy = ["Archive", "AB Series/Box 4/Item 2"]
         return OCRSearchDocument(
             id: "\(asset)|album-1",
@@ -408,7 +426,8 @@ final class OCRIndexStoreTests: XCTestCase {
             archiveFields: ArchiveAlbumFields.parse(hierarchy.last ?? ""),
             text: text,
             textBlocks: [],
-            importedAt: Date()
+            importedAt: Date(),
+            creationDate: creationDate
         )
     }
 
