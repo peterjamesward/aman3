@@ -187,7 +187,7 @@ struct AppShellView: View {
                                 .help("Show or hide sample activity")
                         }
 
-                        if selection == .browse {
+                        if selection == .browse || selection == .browse2 {
                             SearchTermPicker(selection: $searchTermMode)
                             SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
                         } else if selection == .search {
@@ -247,7 +247,11 @@ struct AppShellView: View {
                         }
 
                         if visitedSections.contains(.browse2) {
-                            Browse2View()
+                            Browse2View(
+                                searchQuery: $browseSearchQuery,
+                                searchRequestID: $browseSearchRequestID,
+                                searchTermMode: $searchTermMode
+                            )
                                 .opacity(selection == .browse2 ? 1 : 0)
                                 .allowsHitTesting(selection == .browse2)
                                 .accessibilityHidden(selection != .browse2)
@@ -405,10 +409,8 @@ struct AppShellView: View {
         cardToOpen = destination.contentCard.map(ContentCardRoute.init(card:))
 
         switch destination.section {
-        case .browse:
+        case .browse, .browse2:
             browseSearchRequestID += 1
-        case .browse2:
-            break
         case .search:
             searchRequestID += 1
         case .knowledgeBase:

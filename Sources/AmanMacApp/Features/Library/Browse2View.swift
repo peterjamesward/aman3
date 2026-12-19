@@ -8,6 +8,9 @@ private struct Browse2Album: Identifiable {
 
 struct Browse2View: View {
     @StateObject private var model = LibraryBrowserModel()
+    @Binding var searchQuery: String
+    @Binding var searchRequestID: Int
+    @Binding var searchTermMode: SearchTermMode
     @State private var albumPrefixFilter = ""
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
@@ -32,6 +35,19 @@ struct Browse2View: View {
                 await model.loadPhotos(in: albumID, model: selectedSummaryModel)
             }
         }
+        .onChange(of: searchQuery) { query in
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                model.searchPages("", matching: searchTermMode)
+            }
+        }
+        .onChange(of: searchRequestID) { _ in
+            model.searchPages(searchQuery, matching: searchTermMode)
+        }
+        .onChange(of: searchTermMode) { termMode in
+            if !model.activeSearchQuery.isEmpty {
+                model.searchPages(model.activeSearchQuery, matching: termMode)
+            }
+        }
         .onChange(of: selectedSummaryModel) { _ in
             refreshLibrary()
         }
@@ -43,6 +59,9 @@ struct Browse2View: View {
         }
         .task {
             await model.loadHierarchy()
+            if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                model.searchPages(searchQuery, matching: searchTermMode)
+            }
         }
     }
 
