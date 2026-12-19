@@ -4,21 +4,21 @@ Aman turns a photo archive into a searchable source of knowledge and, ultimately
 
 ## From photos to a browsable archive
 
-Choose a Photos folder to import its albums and images. Aman recognizes text on-device and indexes it alongside each image's album position and folder-and-album location. It keeps the index locally; it does not copy or alter the original photos. Pages can then be summarized and analyzed for people, places, things, events, concepts, and organizations. Album summaries bring the pages in an album together.
+Choose a Photos folder to import its albums and images. Aman recognizes text on-device and indexes it alongside each image's album position and folder-and-album location. It keeps the index locally; it does not copy or alter the original photos. Items can then be summarized and analyzed for people, places, things, events, concepts, and organizations. Folder summaries bring the items in a folder together.
 
 ## Browse and search
 
-**Browse** follows the archive's folder and album hierarchy. Select an album to see its summary and pages in order, then open a page to inspect its image, recognized text, or summary. Search terms can filter the archive, with matching text highlighted on the page preview.
+**Browse** follows the archive's folder hierarchy. Select a folder to see its summary and items in order, then open an item to inspect its image, recognized text, or summary. Search terms can filter the archive, with matching text highlighted on the item preview.
 
-**Seek and Ask** searches recognized text across the indexed archive. Seek shows matching pages and text snippets; Ask uses those matches to answer a question and cites the pages it draws on. The cited pages remain available to inspect, keeping an answer connected to its source images and archive locations.
+**Seek and Ask** searches recognized text across the indexed archive. Seek shows matching items and text snippets; Ask uses those matches to answer a question and cites the items it draws on. The cited items remain available to inspect, keeping an answer connected to its source images and archive locations.
 
 ## Build a knowledge base
 
-The **Knowledge Base** groups detected entities into browsable entries, including people, places, things, events, concepts, and organizations. Each entry links back to the pages where it appears, so you can move from a topic to its citations and scanned images. Aman can also generate a sourced narrative of facts for an entry, with citations, and cache it for later use.
+The **Knowledge Base** groups detected entities into browsable entries, including people, places, things, events, concepts, and organizations. Each entry links back to the items where it appears, so you can move from a topic to its citations and scanned images. Aman can also generate a sourced narrative of facts for an entry, with citations, and cache it for later use.
 
 ## Carry findings forward with cards
 
-Content cards make research reusable across the app. A card can capture a page, a search result, an answer, or a knowledge-base entry, together with its context and source citations. Park a card for later or drag it into a **Product**; pasted text and images can join the same workflow. Cards preserve provenance as material moves from discovery into a draft.
+Content cards make research reusable across the app. A card can capture an item, a search result, an answer, or a knowledge-base entry, together with its context and source citations. Park a card for later or drag it into a **Product**; pasted text and images can join the same workflow. Cards preserve provenance as material moves from discovery into a draft.
 
 ## Shape a product and export it
 
@@ -26,7 +26,7 @@ Content cards make research reusable across the app. A card can capture a page, 
 
 Export creates a MyST book project containing the Markdown, project configuration, and any embedded pasted images. Optionally include a BibTeX bibliography. The project is configured for PDF and DOCX output, allowing the research assembled in Aman to continue into a publishable document workflow.
 
-**Overview** brings the workflow into view with counts for indexed folders, albums, images, summaries, knowledge entries, and saved products, as well as controls to start analysis or rebuild the knowledge base.
+**Overview** brings the workflow into view with counts for indexed Photos folders, archive folders, images, summaries, knowledge entries, and saved products, as well as controls to start analysis or rebuild the knowledge base.
 
 ## Language models and privacy
 

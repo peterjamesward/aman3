@@ -57,10 +57,10 @@ struct SearchView: View {
                                             Image(systemName: "sidebar.left")
                                         }
                                         .buttonStyle(.borderless)
-                                        .help("Show Albums")
-                                        .accessibilityLabel("Show Albums")
+                                        .help("Show Folders")
+                                        .accessibilityLabel("Show Folders")
                                     }
-                                    Text("Pages")
+                                    Text("Items")
                                         .font(.headline)
                                     Spacer()
                                     if model.isSearching {
@@ -78,8 +78,8 @@ struct SearchView: View {
 
                                 if filteredResults.isEmpty {
                                     emptyMessage(
-                                        "No pages in matching albums",
-                                        detail: "Try a different album prefix."
+                                        "No items in matching folders",
+                                        detail: "Try a different folder prefix."
                                     )
                                 } else {
                                     List(filteredResults, selection: $model.selectedResultID) { result in
@@ -168,7 +168,7 @@ struct SearchView: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack {
-                    Text("Albums")
+                    Text("Folders")
                         .font(.headline)
                     Spacer(minLength: 0)
                     Button {
@@ -177,16 +177,16 @@ struct SearchView: View {
                         Image(systemName: "sidebar.left")
                     }
                     .buttonStyle(.borderless)
-                    .help("Hide Albums")
-                    .accessibilityLabel("Hide Albums")
+                    .help("Hide Folders")
+                    .accessibilityLabel("Hide Folders")
                 }
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Filter albums by prefix", text: $albumPrefixFilter)
+                    TextField("Filter folders by prefix", text: $albumPrefixFilter)
                         .textFieldStyle(.plain)
-                        .accessibilityLabel("Filter albums by prefix")
+                        .accessibilityLabel("Filter folders by prefix")
                         .onExitCommand { albumPrefixFilter = "" }
                     if !albumPrefixFilter.isEmpty {
                         Button {
@@ -196,7 +196,7 @@ struct SearchView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help("Clear album prefix filter")
+                        .help("Clear folder prefix filter")
                     }
                 }
                 .padding(.horizontal, 9)
@@ -212,15 +212,15 @@ struct SearchView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage = libraryModel.errorMessage {
-                emptyMessage("Couldn’t load albums", detail: errorMessage)
+                emptyMessage("Couldn’t load folders", detail: errorMessage)
             } else if filteredAlbums.isEmpty {
                 emptyMessage(
                     hasSearchQuery
-                        ? "No albums in these results"
+                        ? "No folders in these results"
                         : albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? "No albums available"
-                            : "No matching albums",
-                    detail: "Try a different album prefix."
+                            ? "No folders available"
+                            : "No matching folders",
+                    detail: "Try a different folder prefix."
                 )
             } else {
                 List(filteredAlbums) { album in
@@ -309,8 +309,8 @@ struct SearchView: View {
                         Image(systemName: "sidebar.left")
                     }
                     .buttonStyle(.borderless)
-                    .help("Show Albums")
-                    .accessibilityLabel("Show Albums")
+                    .help("Show Folders")
+                    .accessibilityLabel("Show Folders")
                 }
                 Text("Questions")
                     .font(.headline)
@@ -334,7 +334,7 @@ struct SearchView: View {
                     }
                     .overlay(alignment: .topLeading) {
                         if question.isEmpty {
-                            Text("Ask a question about these pages")
+                            Text("Ask a question about these items")
                                 .font(.system(size: NSFont.systemFontSize + 2))
                                 .foregroundStyle(.tertiary)
                                 .padding(.leading, 11)

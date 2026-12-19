@@ -54,7 +54,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         init(page: OCRSearchDocument) {
             self.init(
                 id: page.id,
-                title: page.summaryTitle ?? "Page \(page.albumPosition + 1)",
+                title: page.summaryTitle ?? "Item \(page.albumPosition + 1)",
                 location: page.hierarchy.joined(separator: " › "),
                 imageName: page.imageName,
                 sourceAssetIdentifier: page.sourceAssetIdentifier,

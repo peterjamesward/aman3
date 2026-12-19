@@ -154,7 +154,7 @@ enum KnowledgeFactsSource {
 
     static func promptContent(for entry: KnowledgeBaseEntry) -> String {
         entry.citations.sorted { $0.id < $1.id }.enumerated().map { index, page in
-            let title = page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+            let title = page.summaryTitle ?? "Item \(page.albumPosition + 1)"
             let location = page.hierarchy.joined(separator: " › ")
             return """
             [Source \(index + 1): \(title)]

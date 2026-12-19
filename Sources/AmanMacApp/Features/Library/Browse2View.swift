@@ -69,7 +69,7 @@ struct Browse2View: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack {
-                    Text("Albums")
+                    Text("Folders")
                         .font(.headline)
                     Spacer()
                     Text("\(filteredAlbums.count)")
@@ -78,9 +78,9 @@ struct Browse2View: View {
                 }
 
                 filterField(
-                    placeholder: "Filter albums by prefix",
+                    placeholder: "Filter folders by prefix",
                     text: $albumPrefixFilter,
-                    accessibilityLabel: "Filter albums by prefix"
+                    accessibilityLabel: "Filter folders by prefix"
                 )
             }
             .padding(.horizontal, 16)
@@ -89,16 +89,16 @@ struct Browse2View: View {
             Divider()
 
             if model.isLoading && model.hierarchy.isEmpty {
-                ProgressView("Loading albums…")
+                ProgressView("Loading folders…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage = model.errorMessage, model.hierarchy.isEmpty {
-                emptyMessage("Couldn’t load albums", detail: errorMessage)
+                emptyMessage("Couldn’t load folders", detail: errorMessage)
             } else if filteredAlbums.isEmpty {
                 emptyMessage(
                     albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "No albums available"
-                        : "No matching albums",
-                    detail: "Try a different album prefix."
+                        ? "No folders available"
+                        : "No matching folders",
+                    detail: "Try a different folder prefix."
                 )
             } else {
                 List(selection: $model.selectedCollectionID) {
@@ -127,7 +127,7 @@ struct Browse2View: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack {
-                    Text("Pages")
+                    Text("Items")
                         .font(.headline)
                     Spacer()
                     PagePickerViewToggle(
@@ -151,13 +151,13 @@ struct Browse2View: View {
             if let errorMessage = model.searchErrorMessage {
                 emptyMessage("Search failed", detail: errorMessage)
             } else if let errorMessage = model.errorMessage {
-                emptyMessage("Could not load pages", detail: errorMessage)
+                emptyMessage("Could not load items", detail: errorMessage)
             } else if model.visiblePages.isEmpty {
                 emptyMessage(
-                    model.activeSearchQuery.isEmpty ? "Select an album" : "No matching pages",
+                    model.activeSearchQuery.isEmpty ? "Select a folder" : "No matching items",
                     detail: model.activeSearchQuery.isEmpty
-                        ? "Choose an album to see its pages."
-                        : "Try a different page filter."
+                        ? "Choose a folder to see its items."
+                        : "Try a different item filter."
                 )
             } else if showsPhotoPicker {
                 PagePickerGrid(
@@ -190,7 +190,7 @@ struct Browse2View: View {
 
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Page Preview")
+                        Text("Item Preview")
                             .font(.headline)
                         Spacer()
                         if let page = model.selectedPhoto {
@@ -212,7 +212,7 @@ struct Browse2View: View {
                             showsPageContext: false
                         )
                     } else {
-                        emptyMessage("Select a page", detail: "Choose a page to preview it.")
+                        emptyMessage("Select an item", detail: "Choose an item to preview it.")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -223,7 +223,7 @@ struct Browse2View: View {
     private var albumSummary: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Album Summary")
+                Text("Folder Summary")
                     .font(.headline)
                 Spacer()
                 if model.isAlbumSummaryLoading {
@@ -244,16 +244,16 @@ struct Browse2View: View {
                         .padding(14)
                 }
             } else if model.isAlbumSummaryLoading {
-                ProgressView("Loading album summary…")
+                ProgressView("Loading folder summary…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage = model.errorMessage {
-                emptyMessage("Could not load album summary", detail: errorMessage)
+                emptyMessage("Could not load folder summary", detail: errorMessage)
             } else if model.selectedAlbumName == nil {
-                emptyMessage("Select an album", detail: "Album summaries appear here when an album is selected.")
+                emptyMessage("Select a folder", detail: "Folder summaries appear here when a folder is selected.")
             } else {
                 emptyMessage(
                     "Summary pending",
-                    detail: "The album summary is generated after its pages have been summarized."
+                    detail: "The folder summary is generated after its items have been summarized."
                 )
             }
         }

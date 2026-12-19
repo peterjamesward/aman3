@@ -291,9 +291,9 @@ enum ProductCitationDetailLevel: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .albumTitle: "Album title only"
-        case .documentAndAlbum: "Document title and album"
-        case .documentAuthorAndAlbum: "Document title, author if known, album"
+        case .albumTitle: "Folder title only"
+        case .documentAndAlbum: "Document title and folder"
+        case .documentAuthorAndAlbum: "Document title, author if known, folder"
         }
     }
 

@@ -90,22 +90,22 @@ struct OverviewView: View {
 
                 LazyVGrid(columns: columns, spacing: compactLayout ? 10 : 16) {
                     MetricCard(
-                        title: "Folders",
+                        title: "Photos folders",
                         value: indexModel.summary?.folderCount.formatted() ?? "—",
                         detail: "In the imported archive",
                         symbol: "folder"
                     )
                     MetricCard(
-                        title: "Albums",
+                        title: "Folders",
                         value: indexModel.summary?.albumCount.formatted() ?? "—",
                         detail: "In the imported archive",
-                        symbol: "rectangle.stack"
+                        symbol: "folder"
                     )
                     MetricCard(
-                        title: "Albums summarised",
+                        title: "Folders summarised",
                         value: indexModel.summary?.summarizedAlbumCount.formatted() ?? "—",
-                        detail: "With a current album summary",
-                        symbol: "rectangle.stack"
+                        detail: "With a current folder summary",
+                        symbol: "folder"
                     )
                     MetricCard(
                         title: "Images processed",
@@ -119,7 +119,7 @@ struct OverviewView: View {
                         detail: "People, places, things, events, and concepts",
                         symbol: "books.vertical",
                         actionTitle: indexModel.isRebuildingKnowledgeBase ? "Rebuilding…" : "Rebuild",
-                        actionHelp: "Clear and re-extract all knowledge entries from the indexed pages.",
+                        actionHelp: "Clear and re-extract all knowledge entries from the indexed items.",
                         actionDisabled: indexModel.isRebuildingKnowledgeBase
                     ) {
                         Task {
@@ -157,7 +157,7 @@ struct OverviewView: View {
                         symbol: "internaldrive"
                     )
                     MetricCard(
-                        title: "Pages summarised",
+                        title: "Items summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
                         detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
                         symbol: "text.alignleft",
@@ -166,7 +166,7 @@ struct OverviewView: View {
                             : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start analysis",
                         actionHelp: ollamaSummarizationModel.isEmpty
                             ? "Choose a model in Settings > Language models first."
-                            : "Summarize pages and extract knowledge entries with the selected Ollama model.",
+                            : "Summarize items and extract knowledge entries with the selected Ollama model.",
                         actionDisabled: summaryQueue.isRunning || summaryQueue.remainingRequests == 0
                     ) {
                         if ollamaSummarizationModel.isEmpty {

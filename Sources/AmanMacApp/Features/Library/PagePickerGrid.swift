@@ -92,7 +92,7 @@ struct PagePickerViewToggle: View {
     }
 
     var body: some View {
-        Picker("Pages view", selection: selection) {
+        Picker("Items view", selection: selection) {
             ForEach(PagePickerToolbarMode.allCases) { mode in
                 Image(systemName: mode.symbol)
                     .accessibilityLabel(mode.label)

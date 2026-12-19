@@ -103,7 +103,7 @@ struct OllamaQuestionAnswer: Sendable {
             let generatedTitle = citation.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             resolved.append(CitedPage(
                 page: page,
-                title: !storedTitle.isEmpty ? storedTitle : (generatedTitle.isEmpty ? "Untitled page" : generatedTitle)
+                title: !storedTitle.isEmpty ? storedTitle : (generatedTitle.isEmpty ? "Untitled item" : generatedTitle)
             ))
         }
         return resolved
@@ -367,7 +367,7 @@ struct OllamaPageSummary: Decodable, Sendable {
             .joined(separator: " ")
         guard !parsedTitle.isEmpty, !parsedSummary.isEmpty else {
             throw OllamaServiceError.invalidResponse(
-                "Expected page summary JSON or labeled Title: and Summary: fields."
+                "Expected item summary JSON or labeled Title: and Summary: fields."
             )
         }
         let parsedAuthor = possibleAuthor?.trimmingCharacters(in: .whitespacesAndNewlines)

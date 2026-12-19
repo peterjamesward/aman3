@@ -11,7 +11,7 @@ struct PhotoImportView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Import from Photos")
                     .font(.title2.weight(.semibold))
-                Text("Select a folder to recognize text in its photos and nested albums.")
+                Text("Select a folder to recognize text in its photos and nested folders.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

@@ -314,7 +314,7 @@ struct PageDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if hasCurrentSummary {
-                    Text(page.summaryTitle ?? "Untitled page")
+                    Text(page.summaryTitle ?? "Untitled item")
                         .font(.title2.weight(.semibold))
                     Text(page.summaryText ?? "")
                         .font(.body)

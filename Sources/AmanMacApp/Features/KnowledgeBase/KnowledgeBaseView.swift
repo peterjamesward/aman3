@@ -84,7 +84,7 @@ struct KnowledgeBaseView: View {
                             .foregroundStyle(.secondary)
                         Text("No knowledge entries yet")
                             .font(.title3.weight(.semibold))
-                        Text("Entries will appear here as indexed pages are analyzed with Ollama.")
+                        Text("Entries will appear here as indexed items are analyzed with Ollama.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -253,7 +253,7 @@ struct KnowledgeBaseView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title)
                         .font(.title2.weight(.semibold))
-                    Text("\(entry.typeDescription) · \(entry.citations.count.formatted()) page citations")
+                    Text("\(entry.typeDescription) · \(entry.citations.count.formatted()) item citations")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -314,7 +314,7 @@ struct KnowledgeBaseView: View {
                 citations: entry.citations.map { page in
                     OllamaQuestionAnswer.CitedPage(
                         page: page,
-                        title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                        title: page.summaryTitle ?? "Item \(page.albumPosition + 1)"
                     )
                 },
                 selectedCitationID: selectedCitationID,
@@ -436,7 +436,7 @@ private struct KnowledgeFactsPane: View {
             if model.isLoading {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Building facts from \(entry.citations.count.formatted()) cited pages…")
+                    Text("Building facts from \(entry.citations.count.formatted()) cited items…")
                         .foregroundStyle(.secondary)
                 }
             } else if let facts = model.facts {
@@ -461,7 +461,7 @@ private struct KnowledgeFactsPane: View {
                                     citations: entry.citations.map { page in
                                         OllamaQuestionAnswer.CitedPage(
                                             page: page,
-                                            title: page.summaryTitle ?? "Page \(page.albumPosition + 1)"
+                                            title: page.summaryTitle ?? "Item \(page.albumPosition + 1)"
                                         )
                                     },
                                     selectedCitationID: selectedCitationID,

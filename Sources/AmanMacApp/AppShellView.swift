@@ -647,8 +647,8 @@ struct AppShellView: View {
 private struct SearchBar: View {
     @Binding var query: String
     let onSubmit: () -> Void
-    var placeholder = "Search pages"
-    var searchHelp = "Search matching pages"
+    var placeholder = "Search items"
+    var searchHelp = "Search matching items"
     var isProminent = false
     var recentQueries: [String] = []
     var onSelectRecent: ((String) -> Void)?

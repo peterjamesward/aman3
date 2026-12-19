@@ -169,7 +169,7 @@ final class LibraryBrowserModel: ObservableObject {
                 try OCRIndexStore().photo(withIdentifier: pageID)
             }.value
             guard let page else {
-                errorMessage = "The page for this Content Card is no longer available."
+                errorMessage = "The item for this Content Card is no longer available."
                 return
             }
 

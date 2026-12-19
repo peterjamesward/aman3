@@ -86,7 +86,7 @@ struct BrowseView: View {
         HSplitView {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    paneHeader("Folders and Albums", showsHierarchyLayoutToggle: true)
+                    paneHeader("Folders", showsHierarchyLayoutToggle: true)
                     Divider()
                     if model.isLoading && model.hierarchy.isEmpty {
                         ProgressView("Loading index…")
@@ -95,15 +95,15 @@ struct BrowseView: View {
                         emptyMessage("Search failed", detail: searchErrorMessage)
                     } else if hierarchyForDisplay.isEmpty && model.hasAlbumPrefixFilter {
                         emptyMessage(
-                            "No matching albums",
+                            "No matching folders",
                             detail: hasSearchQuery
-                                ? "Try a different search term or album prefix."
-                                : "Try a different album prefix."
+                                ? "Try a different search term or folder prefix."
+                                : "Try a different folder prefix."
                         )
                     } else if hierarchyForDisplay.isEmpty && !hasSearchQuery {
                         emptyMessage("No imported photos", detail: "Import a Photos folder to browse its hierarchy.")
                     } else if hierarchyForDisplay.isEmpty {
-                        emptyMessage("No matching pages", detail: "Try a different search term.")
+                        emptyMessage("No matching items", detail: "Try a different search term.")
                     } else if hierarchyLayout == .columns {
                         hierarchyColumnView
                     } else {
@@ -138,10 +138,10 @@ struct BrowseView: View {
             } else {
                 emptyMessage(
                     model.errorMessage == nil && model.searchErrorMessage == nil
-                        ? "Select a page"
+                        ? "Select an item"
                         : "Could not load the index",
                     detail: model.errorMessage ?? model.searchErrorMessage
-                        ?? "Choose a folder or album, then select a page to view it."
+                        ?? "Choose a folder, then select an item to view it."
                 )
                 .frame(minWidth: 310, idealWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -220,7 +220,7 @@ struct BrowseView: View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Album Summary")
+                    Text("Folder Summary")
                         .font(.headline)
                     Spacer()
                 }
@@ -230,7 +230,7 @@ struct BrowseView: View {
                 Divider()
 
                 if model.isAlbumSummaryLoading {
-                    ProgressView("Loading album summary…")
+                    ProgressView("Loading folder summary…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let summary = model.albumSummary {
                     ScrollView {
@@ -240,13 +240,13 @@ struct BrowseView: View {
                             .padding(14)
                     }
                 } else if let errorMessage = model.errorMessage {
-                    emptyMessage("Could not load album summary", detail: errorMessage)
+                    emptyMessage("Could not load folder summary", detail: errorMessage)
                 } else if model.selectedAlbumName == nil {
-                    emptyMessage("Select an album", detail: "Album summaries appear here when an album is selected.")
+                    emptyMessage("Select a folder", detail: "Folder summaries appear here when a folder is selected.")
                 } else {
                     emptyMessage(
                         "Summary pending",
-                        detail: "The album summary is generated after its pages have been summarized."
+                        detail: "The folder summary is generated after its items have been summarized."
                     )
                 }
             }
@@ -254,7 +254,7 @@ struct BrowseView: View {
 
             VStack(spacing: 0) {
                 HStack {
-                    Text("Pages")
+                    Text("Items")
                         .font(.headline)
                     Spacer()
                     PagePickerViewToggle(
@@ -274,19 +274,19 @@ struct BrowseView: View {
                     if let searchErrorMessage = model.searchErrorMessage {
                         emptyMessage("Search failed", detail: searchErrorMessage)
                     } else if let errorMessage = model.errorMessage {
-                        emptyMessage("Could not load pages", detail: errorMessage)
+                        emptyMessage("Could not load items", detail: errorMessage)
                     } else {
                         emptyMessage(
                             hasSearchQuery || model.hasAlbumPrefixFilter
-                                ? "No matching pages"
-                                : "No pages in this selection",
+                                ? "No matching items"
+                                : "No items in this selection",
                             detail: hasSearchQuery && model.hasAlbumPrefixFilter
-                                ? "Try a different search term or album prefix."
+                                ? "Try a different search term or folder prefix."
                                 : hasSearchQuery
                                     ? "Try a different search term."
                                     : model.hasAlbumPrefixFilter
-                                        ? "Try a different album prefix."
-                                        : "Select an album or folder containing pages."
+                                        ? "Try a different folder prefix."
+                                        : "Select a folder containing items."
                         )
                     }
                 } else if showsPhotoPicker {
@@ -321,9 +321,9 @@ struct BrowseView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Filter albums by prefix", text: albumPrefixBinding)
+                    TextField("Filter folders by prefix", text: albumPrefixBinding)
                         .textFieldStyle(.plain)
-                        .accessibilityLabel("Filter albums by prefix")
+                        .accessibilityLabel("Filter folders by prefix")
                     if !model.albumPrefixFilter.isEmpty {
                         Button {
                             model.updateAlbumPrefixFilter("", showInnerFolders: showInnerFolders)
@@ -332,7 +332,7 @@ struct BrowseView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help("Clear album prefix filter")
+                        .help("Clear folder prefix filter")
                     }
                 }
                 .padding(.horizontal, 9)
@@ -523,7 +523,7 @@ struct PhotoListRow: View {
                         .font(.callout)
                         .lineLimit(3)
                 } else {
-                    Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled page" : "Image \(page.albumPosition + 1)")
+                    Text(hasCurrentSummary ? page.summaryTitle ?? "Untitled item" : "Image \(page.albumPosition + 1)")
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
@@ -558,8 +558,8 @@ struct PhotoListRow: View {
                         .background(Color.green.opacity(0.75), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Open cited page in Browse")
-                .help("Open cited page in Browse")
+                .accessibilityLabel("Open cited item in Browse")
+                .help("Open cited item in Browse")
                 .onHover { hovering in
                     isCitationBadgeHovered = hovering
                     if hovering {

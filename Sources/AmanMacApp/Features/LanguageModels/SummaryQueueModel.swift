@@ -259,7 +259,7 @@ final class SummaryQueueModel: ObservableObject {
                 try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
             }
         }
-        throw lastError ?? OllamaServiceError.invalidResponse("The album summary request failed.")
+        throw lastError ?? OllamaServiceError.invalidResponse("The folder summary request failed.")
     }
 
     private func extractKnowledgeEntities(
