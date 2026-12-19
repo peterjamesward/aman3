@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct PlanningBrowseRoute: Equatable {
@@ -117,23 +118,39 @@ struct PlanningView: View {
             .menuStyle(.borderlessButton)
             .help("Change research status")
 
-            Menu {
+            HStack(spacing: 10) {
                 Button {
                     onBrowse(folder)
                 } label: {
-                    Label("Browse", systemImage: "rectangle.split.3x1")
+                    Text("Browse ...")
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor.opacity(0.75))
+                .help("Browse this folder")
+                .onHover { isHovering in
+                    if isHovering {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+
                 Button {
                     onSeekAndAsk(folder)
                 } label: {
-                    Label("Seek and Ask", systemImage: "magnifyingglass")
+                    Text("Seek and Ask ...")
                 }
-            } label: {
-                Image(systemName: "arrow.up.right.square")
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor.opacity(0.75))
+                .help("Seek and Ask about this folder")
+                .onHover { isHovering in
+                    if isHovering {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
             }
-            .menuStyle(.borderlessButton)
-            .help("Open this folder in another view")
-            .accessibilityLabel("Open \(folder.name)")
 
             Button(role: .destructive) {
                 folders.removeAll { $0.id == folder.id }
