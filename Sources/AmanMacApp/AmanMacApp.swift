@@ -6,12 +6,13 @@ struct AmanMacApp: App {
     @NSApplicationDelegateAdaptor(AppWindowAppDelegate.self) private var appDelegate
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage(MarkdownOutputPreferences.zoomKey) private var outputTextZoom = 1.0
+    @StateObject private var workspaceStore = ResearchWorkspaceStore()
 
     var body: some Scene {
-        WindowGroup(id: MainAppWindow.windowGroupID) {
-            MainAppWindow()
+        WindowGroup(id: MainAppWindow.windowGroupID, for: UUID.self) { $workspaceID in
+            MainAppWindow(workspaceID: $workspaceID)
+                .environmentObject(workspaceStore)
                 .frame(minWidth: 850, minHeight: 560)
-                .navigationTitle("Aman")
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
         }
         .commands {
@@ -44,6 +45,7 @@ struct AmanMacApp: App {
                 .keyboardShortcut("0", modifiers: .command)
             }
             PhotoImportCommands()
+            ResearchWorkspaceCommands(store: workspaceStore)
         }
         .windowToolbarStyle(.unified)
 

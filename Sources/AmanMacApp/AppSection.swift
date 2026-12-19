@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppSection: String, CaseIterable, Identifiable {
+enum AppSection: String, CaseIterable, Codable, Identifiable {
     case overview
     case browse
     case search

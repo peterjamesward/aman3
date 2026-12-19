@@ -112,6 +112,7 @@ struct PagePickerGrid: View {
     let detailLevel: PagePickerDetailLevel
     let citedPageIDs: Set<String>
     let onOpenCitedPage: ((OCRSearchDocument) -> Void)?
+    let onOpenPage: ((OCRSearchDocument) -> Void)?
     let onSelect: (OCRSearchDocument) -> Void
 
     init(
@@ -120,6 +121,7 @@ struct PagePickerGrid: View {
         detailLevel: PagePickerDetailLevel,
         citedPageIDs: Set<String> = [],
         onOpenCitedPage: ((OCRSearchDocument) -> Void)? = nil,
+        onOpenPage: ((OCRSearchDocument) -> Void)? = nil,
         onSelect: @escaping (OCRSearchDocument) -> Void
     ) {
         self.pages = pages
@@ -127,6 +129,7 @@ struct PagePickerGrid: View {
         self.detailLevel = detailLevel
         self.citedPageIDs = citedPageIDs
         self.onOpenCitedPage = onOpenCitedPage
+        self.onOpenPage = onOpenPage
         self.onSelect = onSelect
     }
 
@@ -149,6 +152,11 @@ struct PagePickerGrid: View {
                             PagePickerTile(page: page, isSelected: isSelected, detailLevel: detailLevel)
                         }
                         .buttonStyle(.plain)
+                        .simultaneousGesture(
+                            TapGesture(count: 2).onEnded {
+                                onOpenPage?(page)
+                            }
+                        )
                         .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
                         .accessibilityValue(isSelected ? "Selected" : "Not selected")
 

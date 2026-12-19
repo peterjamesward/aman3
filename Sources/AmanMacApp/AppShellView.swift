@@ -4,11 +4,14 @@ import UniformTypeIdentifiers
 
 struct AppShellView: View {
     let windowID: String
+    let sceneWindowID: String
+    let workspace: ResearchWorkspace
     let shouldRestoreOrphans: Bool
     @ObservedObject var navigationHistory: AppNavigationHistory
 
-    @State private var selection: AppSection? = .overview
-    @State private var visitedSections: Set<AppSection> = [.overview]
+    @EnvironmentObject private var workspaceStore: ResearchWorkspaceStore
+    @State private var selection: AppSection?
+    @State private var visitedSections: Set<AppSection>
     @State private var didInitializeNavigationHistory = false
     @State private var isSidebarVisible = true
     @State private var parkedCards: [ParkedContentCard] = []
@@ -17,21 +20,22 @@ struct AppShellView: View {
     @State private var cardParkStorageError: String?
     @State private var orphanStorageError: String?
     @State private var openContentCardStorageError: String?
+    @State private var workspaceStorageError: String?
     @State private var isCardParkTargeted = false
     @State private var cardToOpen: ContentCardRoute?
     @SceneStorage("parkedContentCards") private var legacyParkedCardsData = Data()
     private let cardParkStore = ContentCardParkStore()
     private let openContentCardStore = OpenContentCardStore()
-    @State private var browseSearchQuery = ""
+    @State private var browseSearchQuery: String
     @State private var browseSearchRequestID = 0
-    @State private var searchQuery = ""
+    @State private var searchQuery: String
     @State private var searchRequestID = 0
-    @State private var semanticSearchQuery = ""
+    @State private var semanticSearchQuery: String
     @State private var semanticSearchRequestID = 0
     @StateObject private var recentSemanticQuestions: RecentSemanticQuestions
-    @State private var knowledgeBaseSearchQuery = ""
+    @State private var knowledgeBaseSearchQuery: String
     @State private var knowledgeBaseSearchRequestID = 0
-    @State private var searchTermMode: SearchTermMode = .all
+    @State private var searchTermMode: SearchTermMode
     @State private var didCheckOllamaAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
@@ -45,10 +49,25 @@ struct AppShellView: View {
     @AppStorage("ollamaStartupProblem") private var ollamaStartupProblem = ""
     @AppStorage("settingsSelectedSection") private var settingsSelectedSection = "general"
 
-    init(windowID: String, shouldRestoreOrphans: Bool, navigationHistory: AppNavigationHistory) {
+    init(
+        windowID: String,
+        sceneWindowID: String,
+        workspace: ResearchWorkspace,
+        shouldRestoreOrphans: Bool,
+        navigationHistory: AppNavigationHistory
+    ) {
         self.windowID = windowID
+        self.sceneWindowID = sceneWindowID
+        self.workspace = workspace
         self.shouldRestoreOrphans = shouldRestoreOrphans
         self.navigationHistory = navigationHistory
+        _selection = State(initialValue: workspace.state.selectedSection)
+        _visitedSections = State(initialValue: [workspace.state.selectedSection])
+        _browseSearchQuery = State(initialValue: workspace.state.browseSearchQuery)
+        _searchQuery = State(initialValue: workspace.state.searchQuery)
+        _semanticSearchQuery = State(initialValue: workspace.state.semanticSearchQuery)
+        _knowledgeBaseSearchQuery = State(initialValue: workspace.state.knowledgeBaseSearchQuery)
+        _searchTermMode = State(initialValue: workspace.state.searchTermMode)
         _recentSemanticQuestions = StateObject(
             wrappedValue: RecentSemanticQuestions(windowID: windowID)
         )
@@ -298,11 +317,6 @@ struct AppShellView: View {
             Divider()
             summaryStatusFooter
         }
-        .background {
-            WindowClosePrompt(windowID: windowID, parkedCards: parkedCards)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
         .environment(\.parkContentCard, parkCard)
         .environment(\.updateOpenContentCard) { section, card in
             guard selection == section else { return }
@@ -320,6 +334,7 @@ struct AppShellView: View {
                     self.openContentCard = nil
                 }
             }
+            saveWorkspaceState()
             recordCurrentNavigation()
         }
         .onChange(of: openContentCard) { card in
@@ -339,7 +354,20 @@ struct AppShellView: View {
             recordCurrentNavigation()
         }
         .onChange(of: searchTermMode) { _ in
+            saveWorkspaceState()
             recordCurrentNavigation()
+        }
+        .onChange(of: browseSearchQuery) { _ in
+            saveWorkspaceState()
+        }
+        .onChange(of: searchQuery) { _ in
+            saveWorkspaceState()
+        }
+        .onChange(of: semanticSearchQuery) { _ in
+            saveWorkspaceState()
+        }
+        .onChange(of: knowledgeBaseSearchQuery) { _ in
+            saveWorkspaceState()
         }
         .onChange(of: navigationHistory.request?.id) { _ in
             guard let request = navigationHistory.request else { return }
@@ -550,12 +578,34 @@ struct AppShellView: View {
                 Label("Paused", systemImage: "exclamationmark.triangle")
                     .help(problem)
             }
+            if let workspaceStorageError {
+                Label("Workspace not saved", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .help(workspaceStorageError)
+            }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
         .background(.bar)
+    }
+
+    private func saveWorkspaceState() {
+        let state = ResearchWorkspaceState(
+            selectedSection: selection ?? .overview,
+            browseSearchQuery: browseSearchQuery,
+            searchQuery: searchQuery,
+            semanticSearchQuery: semanticSearchQuery,
+            knowledgeBaseSearchQuery: knowledgeBaseSearchQuery,
+            searchTermMode: searchTermMode
+        )
+        do {
+            try workspaceStore.saveState(state, for: workspace.id)
+            workspaceStorageError = nil
+        } catch {
+            workspaceStorageError = error.localizedDescription
+        }
     }
 
     private func checkOllamaAtLaunch() async {

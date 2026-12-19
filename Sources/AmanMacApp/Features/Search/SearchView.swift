@@ -94,7 +94,8 @@ struct SearchView: View {
                                         selectedPageID: model.selectedResultID,
                                         detailLevel: photoPickerDetail,
                                         citedPageIDs: Set(model.citedPages.map(\.id)),
-                                        onOpenCitedPage: navigateToBrowsePage
+                                        onOpenCitedPage: navigateToBrowsePage,
+                                        onOpenPage: navigateToBrowsePage
                                     ) { page in
                                         model.selectedResultID = page.id
                                     }

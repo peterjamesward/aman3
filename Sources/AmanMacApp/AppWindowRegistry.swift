@@ -32,8 +32,22 @@ final class AppWindowRegistry {
 
     func registerWindow(
         sceneID: String,
+        isNewWindow: Bool = false,
         openWindow: @escaping () -> Void
     ) -> AppWindowRegistration {
+        if isNewWindow {
+            let beginsRestoration = !didBeginRestoration
+            didBeginRestoration = true
+            let windowID = newWindowID(proposed: sceneID)
+            activeWindowIDs.insert(windowID)
+            windowIDs.append(windowID)
+            saveWindowIDs()
+            if beginsRestoration {
+                openMissingWindows(openWindow)
+            }
+            return AppWindowRegistration(windowID: windowID, restoresOrphans: false)
+        }
+
         if !didBeginRestoration {
             didBeginRestoration = true
             if sceneID == pendingOrphanWindowID {
@@ -133,6 +147,14 @@ final class AppWindowRegistry {
                 openWindow()
             }
         }
+    }
+
+    private func newWindowID(proposed: String) -> String {
+        var windowID = proposed
+        while windowIDs.contains(windowID) || activeWindowIDs.contains(windowID) {
+            windowID = UUID().uuidString
+        }
+        return windowID
     }
 
     private func saveWindowIDs() {

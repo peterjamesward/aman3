@@ -28,6 +28,26 @@ final class AppWindowRegistryTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningANewWorkspaceDoesNotClaimASavedWindowID() async throws {
+        let suiteName = "AppWindowRegistryNewWorkspace.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(["saved-window"], forKey: "mainAppWindowIDs")
+        let registry = AppWindowRegistry(defaults: defaults)
+        let restoreOpened = expectation(description: "Open the saved window")
+
+        let newWindow = registry.registerWindow(sceneID: "new-scene", isNewWindow: true) {
+            restoreOpened.fulfill()
+        }
+        XCTAssertNotEqual(newWindow.windowID, "saved-window")
+        XCTAssertFalse(newWindow.restoresOrphans)
+
+        await fulfillment(of: [restoreOpened], timeout: 1)
+        let restoredWindow = registry.registerWindow(sceneID: "restored-scene") {}
+        XCTAssertEqual(restoredWindow.windowID, "saved-window")
+    }
+
+    @MainActor
     func testQuitSnapshotIncludesOnlyWindowsStillOpenAtTermination() throws {
         let suiteName = "AppWindowRegistryQuitSnapshot.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

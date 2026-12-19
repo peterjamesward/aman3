@@ -118,6 +118,10 @@ struct OpenContentCardStore {
         defaults.set(try JSONEncoder().encode(card), forKey: key)
     }
 
+    func clear(windowID: String) {
+        defaults.removeObject(forKey: storageKey(for: windowID))
+    }
+
     private func storageKey(for windowID: String) -> String {
         "openContentCard.\(windowID)"
     }

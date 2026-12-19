@@ -30,6 +30,7 @@ struct KnowledgeBaseView: View {
     @Binding var searchRequestID: Int
     @Binding var cardToOpen: ContentCardRoute?
 
+    @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
     @StateObject private var model = KnowledgeBaseViewModel()
     @State private var selectedEntryID: String?
     @State private var selectedCitationID: String?
@@ -341,7 +342,8 @@ struct KnowledgeBaseView: View {
                 PagePickerGrid(
                     pages: entry.citations,
                     selectedPageID: selectedCitationID,
-                    detailLevel: photoPickerDetail
+                    detailLevel: photoPickerDetail,
+                    onOpenPage: navigateToBrowsePage
                 ) { page in
                     selectedCitationID = page.id
                 }

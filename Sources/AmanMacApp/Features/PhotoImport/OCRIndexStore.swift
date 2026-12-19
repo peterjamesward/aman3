@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-enum SearchTermMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+enum SearchTermMode: String, CaseIterable, Codable, Identifiable, Equatable, Sendable {
     case any
     case all
 
