@@ -246,6 +246,13 @@ struct AppShellView: View {
                             .accessibilityHidden(selection != .browse)
                         }
 
+                        if visitedSections.contains(.browse2) {
+                            Browse2View()
+                                .opacity(selection == .browse2 ? 1 : 0)
+                                .allowsHitTesting(selection == .browse2)
+                                .accessibilityHidden(selection != .browse2)
+                        }
+
                         if visitedSections.contains(.search) {
                             SearchView(
                                 searchQuery: $searchQuery,
@@ -400,6 +407,8 @@ struct AppShellView: View {
         switch destination.section {
         case .browse:
             browseSearchRequestID += 1
+        case .browse2:
+            break
         case .search:
             searchRequestID += 1
         case .knowledgeBase:

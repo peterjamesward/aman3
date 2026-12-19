@@ -13,6 +13,7 @@ struct SearchView: View {
     @Binding var searchTermMode: SearchTermMode
     @Binding var cardToOpen: ContentCardRoute?
     @StateObject private var model = LibrarySearchModel()
+    @StateObject private var libraryModel = LibraryBrowserModel()
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
@@ -35,11 +36,8 @@ struct SearchView: View {
                visibleRestoredAskCard == nil,
                visibleRestoredSeekCard == nil {
                 emptyMessage("Search failed", detail: errorMessage)
-            } else if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      visibleRestoredAskCard == nil,
-                      visibleRestoredSeekCard == nil {
-                emptyMessage("Search the archive", detail: "Enter keywords recognized in your imported photos.")
-            } else if model.results.isEmpty && !model.isSearching
+            } else if hasSearchQuery,
+                      model.results.isEmpty && !model.isSearching
                         && visibleRestoredAskCard == nil && visibleRestoredSeekCard == nil {
                 emptyMessage("No matches", detail: "Try different keywords or a shorter query.")
             } else {
@@ -49,64 +47,69 @@ struct SearchView: View {
                             albumList
                         }
 
-                        VStack(spacing: 0) {
-                            HStack {
-                                if !showsAlbumList {
-                                    Button {
-                                        showsAlbumList = true
-                                    } label: {
-                                        Image(systemName: "sidebar.left")
+                        if shouldShowPages {
+                            VStack(spacing: 0) {
+                                HStack {
+                                    if !showsAlbumList {
+                                        Button {
+                                            showsAlbumList = true
+                                        } label: {
+                                            Image(systemName: "sidebar.left")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Show Albums")
+                                        .accessibilityLabel("Show Albums")
                                     }
-                                    .buttonStyle(.borderless)
-                                    .help("Show Albums")
-                                    .accessibilityLabel("Show Albums")
+                                    Text("Pages")
+                                        .font(.headline)
+                                    Spacer()
+                                    if model.isSearching {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    Text("\(filteredResults.count)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                                Text("Pages")
-                                    .font(.headline)
-                                Spacer()
-                                if model.isSearching {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                }
-                                Text("\(filteredResults.count)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
 
-                            Divider()
+                                Divider()
 
-                            if filteredResults.isEmpty {
-                                emptyMessage(
-                                    "No pages in matching albums",
-                                    detail: "Try a different album prefix."
-                                )
-                            } else {
-                                List(filteredResults, selection: $model.selectedResultID) { result in
-                                    PhotoListRow(
-                                        page: result.document,
-                                        isCited: model.citedPages.contains(where: { $0.id == result.id }),
-                                        previewSearchQuery: searchQuery
+                                if filteredResults.isEmpty {
+                                    emptyMessage(
+                                        "No pages in matching albums",
+                                        detail: "Try a different album prefix."
                                     )
-                                        .appListRow(isSelected: model.selectedResultID == result.id)
-                                        .tag(result.id as String?)
+                                } else {
+                                    List(filteredResults, selection: $model.selectedResultID) { result in
+                                        PhotoListRow(
+                                            page: result.document,
+                                            isCited: model.citedPages.contains(where: { $0.id == result.id }),
+                                            previewSearchQuery: searchQuery
+                                        )
+                                            .appListRow(isSelected: model.selectedResultID == result.id)
+                                            .tag(result.id as String?)
+                                    }
+                                    .appListSurface()
                                 }
-                                .appListSurface()
                             }
+                            .frame(
+                                minWidth: 180,
+                                idealWidth: geometry.size.width / 3,
+                                maxWidth: .infinity,
+                                maxHeight: .infinity
+                            )
                         }
-                        .frame(
-                            minWidth: 180,
-                            idealWidth: geometry.size.width / 3,
-                            maxWidth: .infinity,
-                            maxHeight: .infinity
-                        )
 
                         askPanel
                             .frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
+        }
+        .task {
+            await libraryModel.loadHierarchy()
         }
         .onChange(of: filteredResults.map(\.id)) { resultIDs in
             if let pendingCardResultID,
@@ -141,10 +144,24 @@ struct SearchView: View {
         .onChange(of: model.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             model.refresh()
+            Task { await libraryModel.loadHierarchy() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             model.refresh()
+            Task { await libraryModel.loadHierarchy() }
         }
+    }
+
+    private var hasSearchQuery: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var shouldShowPages: Bool {
+        hasSearchQuery
+            || !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || visibleRestoredAskCard != nil
+            || visibleRestoredSeekCard != nil
+            || !model.answer.isEmpty
     }
 
     private var albumList: some View {
@@ -191,11 +208,18 @@ struct SearchView: View {
 
             Divider()
 
-            if filteredAlbums.isEmpty {
+            if libraryModel.isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage = libraryModel.errorMessage {
+                emptyMessage("Couldn’t load albums", detail: errorMessage)
+            } else if filteredAlbums.isEmpty {
                 emptyMessage(
-                    albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    hasSearchQuery
                         ? "No albums in these results"
-                        : "No matching albums",
+                        : albumPrefixFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "No albums available"
+                            : "No matching albums",
                     detail: "Try a different album prefix."
                 )
             } else {
@@ -218,6 +242,12 @@ struct SearchView: View {
     }
 
     private var filteredAlbums: [SearchResultAlbum] {
+        guard hasSearchQuery else {
+            return libraryAlbums.filter {
+                BrowseNode.matchesAlbumPrefix($0.name, prefix: albumPrefixFilter)
+            }
+        }
+
         var albumsByID: [String: SearchResultAlbum] = [:]
         for result in filteredResults {
             guard let albumID = result.document.hierarchyIdentifiers.last,
@@ -230,6 +260,21 @@ struct SearchView: View {
             )
         }
         return albumsByID.values.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private var libraryAlbums: [SearchResultAlbum] {
+        func albums(in nodes: [BrowseNode]) -> [SearchResultAlbum] {
+            nodes.flatMap { node in
+                let album = node.kind == .album
+                    ? [SearchResultAlbum(id: node.id, name: node.name, matchingPageCount: node.photoCount)]
+                    : []
+                return album + albums(in: node.children ?? [])
+            }
+        }
+
+        return albums(in: libraryModel.hierarchy).sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
@@ -257,6 +302,16 @@ struct SearchView: View {
     private var askPanel: some View {
         VStack(spacing: 0) {
             HStack {
+                if !showsAlbumList && !shouldShowPages {
+                    Button {
+                        showsAlbumList = true
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Show Albums")
+                    .accessibilityLabel("Show Albums")
+                }
                 Text("Questions")
                     .font(.headline)
                 Spacer()
