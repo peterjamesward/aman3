@@ -66,7 +66,15 @@ final class ResearchWorkspaceTests: XCTestCase {
         let state = ResearchWorkspaceState(
             selectedSection: .browse,
             browseSearchQuery: "letters",
-            searchTermMode: .any
+            searchTermMode: .any,
+            planningFolders: [
+                ResearchPlanFolder(
+                    id: "album-1",
+                    name: "Migration records",
+                    path: ["Archive", "Migration records"],
+                    status: .inProgress
+                )
+            ]
         )
         try store.saveState(state, for: workspace.id)
 
@@ -79,6 +87,15 @@ final class ResearchWorkspaceTests: XCTestCase {
 
         sceneStore.removeAssociation(for: "scene-1")
         XCTAssertNil(sceneStore.workspaceID(for: "scene-1"))
+    }
+
+    func testOlderWorkspaceStateDefaultsPlanningFoldersToEmpty() throws {
+        let olderState = Data(#"{"selectedSection":"overview"}"#.utf8)
+
+        let state = try JSONDecoder().decode(ResearchWorkspaceState.self, from: olderState)
+
+        XCTAssertEqual(state.selectedSection, .overview)
+        XCTAssertTrue(state.planningFolders.isEmpty)
     }
 
     @MainActor

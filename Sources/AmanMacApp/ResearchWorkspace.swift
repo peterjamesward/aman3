@@ -1,6 +1,49 @@
 import Combine
 import Foundation
 
+enum ResearchPlanStatus: String, Codable, CaseIterable, Identifiable {
+    case notStarted
+    case inProgress
+    case complete
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .notStarted: "Not started"
+        case .inProgress: "In progress"
+        case .complete: "Complete"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .notStarted: "circle"
+        case .inProgress: "arrow.triangle.2.circlepath"
+        case .complete: "checkmark.circle.fill"
+        }
+    }
+}
+
+struct ResearchPlanFolder: Codable, Equatable, Identifiable {
+    let id: String
+    var name: String
+    var path: [String]
+    var status: ResearchPlanStatus
+
+    init(
+        id: String,
+        name: String,
+        path: [String],
+        status: ResearchPlanStatus = .notStarted
+    ) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.status = status
+    }
+}
+
 struct ResearchWorkspaceState: Codable, Equatable {
     var selectedSection: AppSection = .overview
     var browseSearchQuery = ""
@@ -8,6 +51,48 @@ struct ResearchWorkspaceState: Codable, Equatable {
     var semanticSearchQuery = ""
     var knowledgeBaseSearchQuery = ""
     var searchTermMode: SearchTermMode = .all
+    var planningFolders: [ResearchPlanFolder] = []
+
+    init(
+        selectedSection: AppSection = .overview,
+        browseSearchQuery: String = "",
+        searchQuery: String = "",
+        semanticSearchQuery: String = "",
+        knowledgeBaseSearchQuery: String = "",
+        searchTermMode: SearchTermMode = .all,
+        planningFolders: [ResearchPlanFolder] = []
+    ) {
+        self.selectedSection = selectedSection
+        self.browseSearchQuery = browseSearchQuery
+        self.searchQuery = searchQuery
+        self.semanticSearchQuery = semanticSearchQuery
+        self.knowledgeBaseSearchQuery = knowledgeBaseSearchQuery
+        self.searchTermMode = searchTermMode
+        self.planningFolders = planningFolders
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selectedSection
+        case browseSearchQuery
+        case searchQuery
+        case semanticSearchQuery
+        case knowledgeBaseSearchQuery
+        case searchTermMode
+        case planningFolders
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            selectedSection: try container.decodeIfPresent(AppSection.self, forKey: .selectedSection) ?? .overview,
+            browseSearchQuery: try container.decodeIfPresent(String.self, forKey: .browseSearchQuery) ?? "",
+            searchQuery: try container.decodeIfPresent(String.self, forKey: .searchQuery) ?? "",
+            semanticSearchQuery: try container.decodeIfPresent(String.self, forKey: .semanticSearchQuery) ?? "",
+            knowledgeBaseSearchQuery: try container.decodeIfPresent(String.self, forKey: .knowledgeBaseSearchQuery) ?? "",
+            searchTermMode: try container.decodeIfPresent(SearchTermMode.self, forKey: .searchTermMode) ?? .all,
+            planningFolders: try container.decodeIfPresent([ResearchPlanFolder].self, forKey: .planningFolders) ?? []
+        )
+    }
 }
 
 struct ResearchWorkspace: Codable, Equatable, Identifiable {

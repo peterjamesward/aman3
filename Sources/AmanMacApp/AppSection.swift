@@ -2,6 +2,7 @@ import SwiftUI
 
 enum AppSection: String, CaseIterable, Codable, Identifiable {
     case overview
+    case planning
     case browse
     case search
     case semanticSearch
@@ -13,6 +14,7 @@ enum AppSection: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .overview: "Overview"
+        case .planning: "Planning"
         case .browse: "Browse"
         case .search: "Seek and Ask"
         case .semanticSearch: "Semantic Search"
@@ -24,6 +26,7 @@ enum AppSection: String, CaseIterable, Codable, Identifiable {
     var symbol: String {
         switch self {
         case .overview: "square.grid.2x2"
+        case .planning: "checklist"
         case .browse: "rectangle.split.3x1"
         case .search: "magnifyingglass"
         case .semanticSearch: "sparkles"

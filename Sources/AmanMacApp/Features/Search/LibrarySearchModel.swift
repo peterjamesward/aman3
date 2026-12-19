@@ -44,14 +44,27 @@ final class LibrarySearchModel: ObservableObject {
         search(requestedQuery, matching: requestedTermMode)
     }
 
-    func search(_ query: String, matching termMode: SearchTermMode) {
+    func clearAnswer() {
+        cancelAsk()
+        answer = ""
+        answerTitle = ""
+        citedPages = []
+        askErrorMessage = nil
+        selectedResultID = nil
+    }
+
+    func search(
+        _ query: String,
+        matching termMode: SearchTermMode,
+        inCollectionIdentifier collectionIdentifier: String? = nil
+    ) {
         searchTask?.cancel()
         cancelAsk()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
         requestedQuery = searchText
         requestedTermMode = termMode
         activeTermMode = termMode
-        guard !searchText.isEmpty else {
+        guard !searchText.isEmpty || collectionIdentifier != nil else {
             results = []
             selectedResultID = nil
             activeQuery = ""
@@ -61,12 +74,25 @@ final class LibrarySearchModel: ObservableObject {
         }
 
         activeQuery = searchText
+        isSearching = true
         searchTask = Task {
-            isSearching = true
             errorMessage = nil
             do {
                 let foundResults = try await Task.detached(priority: .userInitiated) {
-                    try OCRIndexStore().search(searchText, termMode: termMode)
+                    let store = try OCRIndexStore()
+                    if searchText.isEmpty, let collectionIdentifier {
+                        return try store.photos(inCollectionIdentifier: collectionIdentifier).map {
+                            OCRSearchResult(
+                                document: $0,
+                                snippet: $0.summaryText ?? $0.imageName
+                            )
+                        }
+                    }
+                    return try store.search(
+                        searchText,
+                        inCollectionIdentifier: collectionIdentifier,
+                        termMode: termMode
+                    )
                 }.value
                 guard !Task.isCancelled else { return }
                 results = foundResults

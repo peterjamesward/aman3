@@ -4,6 +4,7 @@ private struct BrowseAlbum: Identifiable {
     let id: String
     let name: String
     let pageCount: Int
+    let hierarchy: [String]
 }
 
 struct BrowseView: View {
@@ -13,8 +14,12 @@ struct BrowseView: View {
     @Binding var searchRequestID: Int
     @Binding var searchTermMode: SearchTermMode
     @Binding var cardToOpen: ContentCardRoute?
+    @Binding var planningFolders: [ResearchPlanFolder]
+    @Binding var folderToOpen: PlanningBrowseRoute?
     @State private var albumPrefixFilter = ""
     @State private var lastOpenedCardRouteID: UUID?
+    @State private var lastOpenedFolderRouteID: UUID?
+    @State private var didLoadHierarchy = false
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("ollamaSummarizationModel")
@@ -59,6 +64,10 @@ struct BrowseView: View {
             updateOpenContentCard(.browse, model.selectedPhoto.map(ContentCard.browse))
         }
         .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
+        .onChange(of: folderToOpen?.requestID) { _ in
+            guard didLoadHierarchy else { return }
+            Task { await openRequestedFolder() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             refreshLibrary()
         }
@@ -73,6 +82,8 @@ struct BrowseView: View {
         }
         .task {
             await model.loadHierarchy()
+            didLoadHierarchy = true
+            await openRequestedFolder()
             if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 model.searchPages(searchQuery, matching: searchTermMode)
             }
@@ -93,6 +104,48 @@ struct BrowseView: View {
         }
     }
 
+    private func openRequestedFolder() async {
+        guard let route = folderToOpen,
+              route.requestID != lastOpenedFolderRouteID else { return }
+        lastOpenedFolderRouteID = route.requestID
+        albumPrefixFilter = ""
+        searchQuery = ""
+        _ = model.selectCollection(withID: route.folderID)
+    }
+
+    private func addToPlanning(_ album: BrowseAlbum) {
+        guard !planningFolders.contains(where: { $0.id == album.id }) else { return }
+        planningFolders.append(
+            ResearchPlanFolder(id: album.id, name: album.name, path: album.hierarchy)
+        )
+    }
+
+    private func addAllSearchFoldersToPlanning() {
+        planningFolders.append(contentsOf: unplannedSearchAlbums.map {
+            ResearchPlanFolder(id: $0.id, name: $0.name, path: $0.hierarchy)
+        })
+    }
+
+    private var hasSearchResultFolders: Bool {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !query.isEmpty
+            && model.activeSearchQuery == query
+            && !model.isSearching
+            && !filteredAlbums.isEmpty
+    }
+
+    private var unplannedSearchAlbums: [BrowseAlbum] {
+        filteredAlbums.filter { album in
+            !planningFolders.contains { $0.id == album.id }
+        }
+    }
+
+    private var searchFoldersAddHelp: String {
+        unplannedSearchAlbums.isEmpty
+            ? "All matching folders are already in Planning"
+            : "Add all \(unplannedSearchAlbums.count) matching folders to Planning"
+    }
+
     private var albumList: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
@@ -103,13 +156,19 @@ struct BrowseView: View {
                     Text("\(filteredAlbums.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if hasSearchResultFolders {
+                        Button(action: addAllSearchFoldersToPlanning) {
+                            Image(systemName: "folder.badge.plus")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(unplannedSearchAlbums.isEmpty)
+                        .help(searchFoldersAddHelp)
+                        .accessibilityLabel("Add all matching folders to Planning")
+                    }
                 }
 
-                filterField(
-                    placeholder: "Filter folders by prefix",
-                    text: $albumPrefixFilter,
-                    accessibilityLabel: "Filter folders by prefix"
-                )
+                FolderListFilterField(text: $albumPrefixFilter)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -131,18 +190,14 @@ struct BrowseView: View {
             } else {
                 List(selection: $model.selectedCollectionID) {
                     ForEach(filteredAlbums) { album in
-                        HStack(spacing: 8) {
-                            Image(systemName: "rectangle.stack")
-                                .foregroundStyle(.secondary)
-                            Text(album.name)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text(album.pageCount.formatted())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                        FolderListEntry(
+                            name: album.name,
+                            count: album.pageCount,
+                            isPlanned: planningFolders.contains { $0.id == album.id },
+                            isSelected: model.selectedCollectionID == album.id
+                        ) {
+                            addToPlanning(album)
                         }
-                        .appListRow(isSelected: model.selectedCollectionID == album.id)
                         .tag(album.id as String?)
                     }
                 }
@@ -303,7 +358,12 @@ struct BrowseView: View {
                     ? node.photoCount
                     : matchingPageCounts[node.id, default: 0]
                 let album = node.kind == .album && pageCount > 0
-                    ? [BrowseAlbum(id: node.id, name: node.name, pageCount: pageCount)]
+                    ? [BrowseAlbum(
+                        id: node.id,
+                        name: node.name,
+                        pageCount: pageCount,
+                        hierarchy: node.hierarchy
+                    )]
                     : []
                 return album + albums(in: node.children ?? [])
             }
@@ -312,34 +372,6 @@ struct BrowseView: View {
         return albums(in: model.hierarchy)
             .filter { BrowseNode.matchesAlbumPrefix($0.name, prefix: albumPrefixFilter) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    private func filterField(
-        placeholder: String,
-        text: Binding<String>,
-        accessibilityLabel: String
-    ) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField(placeholder, text: text)
-                .textFieldStyle(.plain)
-                .accessibilityLabel(accessibilityLabel)
-                .onExitCommand { text.wrappedValue = "" }
-            if !text.wrappedValue.isEmpty {
-                Button {
-                    text.wrappedValue = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Clear filter")
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func refreshLibrary() {

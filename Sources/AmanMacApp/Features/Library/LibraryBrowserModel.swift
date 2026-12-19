@@ -100,6 +100,16 @@ final class LibraryBrowserModel: ObservableObject {
         }
     }
 
+    func selectCollection(withID collectionID: String) -> Bool {
+        guard allNodes(in: hierarchy).contains(where: { $0.id == collectionID }) else {
+            errorMessage = "The selected folder is no longer available in the archive."
+            return false
+        }
+        errorMessage = nil
+        selectedCollectionID = collectionID
+        return true
+    }
+
     func searchPages(_ query: String, matching termMode: SearchTermMode = .all) {
         searchTask?.cancel()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -113,8 +123,8 @@ final class LibraryBrowserModel: ObservableObject {
             return
         }
 
+        isSearching = true
         searchTask = Task {
-            isSearching = true
             searchErrorMessage = nil
             do {
                 let foundPages = try await Task.detached(priority: .userInitiated) {

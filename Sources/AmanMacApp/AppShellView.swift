@@ -12,6 +12,9 @@ struct AppShellView: View {
     @EnvironmentObject private var workspaceStore: ResearchWorkspaceStore
     @State private var selection: AppSection?
     @State private var visitedSections: Set<AppSection>
+    @State private var planningFolders: [ResearchPlanFolder]
+    @State private var planningBrowseRoute: PlanningBrowseRoute?
+    @State private var planningSearchRoute: PlanningSearchRoute?
     @State private var didInitializeNavigationHistory = false
     @State private var isSidebarVisible = true
     @State private var parkedCards: [ParkedContentCard] = []
@@ -63,6 +66,7 @@ struct AppShellView: View {
         self.navigationHistory = navigationHistory
         _selection = State(initialValue: workspace.state.selectedSection)
         _visitedSections = State(initialValue: [workspace.state.selectedSection])
+        _planningFolders = State(initialValue: workspace.state.planningFolders)
         _browseSearchQuery = State(initialValue: workspace.state.browseSearchQuery)
         _searchQuery = State(initialValue: workspace.state.searchQuery)
         _semanticSearchQuery = State(initialValue: workspace.state.semanticSearchQuery)
@@ -253,12 +257,25 @@ struct AppShellView: View {
                                 .accessibilityHidden(selection != .overview)
                         }
 
+                        if visitedSections.contains(.planning) {
+                            PlanningView(
+                                folders: $planningFolders,
+                                onBrowse: openPlannedFolderInBrowse,
+                                onSeekAndAsk: openPlannedFolderInSeekAndAsk
+                            )
+                            .opacity(selection == .planning ? 1 : 0)
+                            .allowsHitTesting(selection == .planning)
+                            .accessibilityHidden(selection != .planning)
+                        }
+
                         if visitedSections.contains(.browse) {
                             BrowseView(
                                 searchQuery: $browseSearchQuery,
                                 searchRequestID: $browseSearchRequestID,
                                 searchTermMode: $searchTermMode,
-                                cardToOpen: $cardToOpen
+                                cardToOpen: $cardToOpen,
+                                planningFolders: $planningFolders,
+                                folderToOpen: $planningBrowseRoute
                             )
                             .opacity(selection == .browse ? 1 : 0)
                             .allowsHitTesting(selection == .browse)
@@ -270,7 +287,9 @@ struct AppShellView: View {
                                 searchQuery: $searchQuery,
                                 searchRequestID: $searchRequestID,
                                 searchTermMode: $searchTermMode,
-                                cardToOpen: $cardToOpen
+                                cardToOpen: $cardToOpen,
+                                folderToSearch: $planningSearchRoute,
+                                planningFolders: $planningFolders
                             )
                             .opacity(selection == .search ? 1 : 0)
                             .allowsHitTesting(selection == .search)
@@ -357,6 +376,9 @@ struct AppShellView: View {
             saveWorkspaceState()
             recordCurrentNavigation()
         }
+        .onChange(of: planningFolders) { _ in
+            saveWorkspaceState()
+        }
         .onChange(of: browseSearchQuery) { _ in
             saveWorkspaceState()
         }
@@ -437,6 +459,8 @@ struct AppShellView: View {
                 semanticSearchRequestID += 1
             }
         case .overview, .product:
+            break
+        case .planning:
             break
         }
 
@@ -598,7 +622,8 @@ struct AppShellView: View {
             searchQuery: searchQuery,
             semanticSearchQuery: semanticSearchQuery,
             knowledgeBaseSearchQuery: knowledgeBaseSearchQuery,
-            searchTermMode: searchTermMode
+            searchTermMode: searchTermMode,
+            planningFolders: planningFolders
         )
         do {
             try workspaceStore.saveState(state, for: workspace.id)
@@ -606,6 +631,22 @@ struct AppShellView: View {
         } catch {
             workspaceStorageError = error.localizedDescription
         }
+    }
+
+    private func openPlannedFolderInBrowse(_ folder: ResearchPlanFolder) {
+        browseSearchQuery = ""
+        planningBrowseRoute = PlanningBrowseRoute(requestID: UUID(), folderID: folder.id)
+        selection = .browse
+    }
+
+    private func openPlannedFolderInSeekAndAsk(_ folder: ResearchPlanFolder) {
+        searchQuery = ""
+        planningSearchRoute = PlanningSearchRoute(
+            requestID: UUID(),
+            folderID: folder.id,
+            folderName: folder.name
+        )
+        selection = .search
     }
 
     private func checkOllamaAtLaunch() async {
