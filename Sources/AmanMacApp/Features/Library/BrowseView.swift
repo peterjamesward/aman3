@@ -66,6 +66,7 @@ struct BrowseView: View {
     @Binding var searchTermMode: SearchTermMode
     @Binding var cardToOpen: ContentCardRoute?
     @AppStorage("showInnerFolders") private var showInnerFolders = true
+    @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -255,6 +256,7 @@ struct BrowseView: View {
                     Text("Pages")
                         .font(.headline)
                     Spacer()
+                    PagePickerViewToggle(showsPhotoPicker: $showsPhotoPicker)
                     Text("\(model.visiblePages.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -282,6 +284,13 @@ struct BrowseView: View {
                                         ? "Try a different album prefix."
                                         : "Select an album or folder containing pages."
                         )
+                    }
+                } else if showsPhotoPicker {
+                    PagePickerGrid(
+                        pages: model.visiblePages,
+                        selectedPageID: model.selectedPhotoID
+                    ) { page in
+                        model.selectedPhotoID = page.id
                     }
                 } else {
                     List(selection: $model.selectedPhotoID) {

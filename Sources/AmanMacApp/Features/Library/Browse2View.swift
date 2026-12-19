@@ -9,6 +9,7 @@ private struct Browse2Album: Identifiable {
 struct Browse2View: View {
     @StateObject private var model = LibraryBrowserModel()
     @State private var albumPrefixFilter = ""
+    @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -109,6 +110,7 @@ struct Browse2View: View {
                     Text("Pages")
                         .font(.headline)
                     Spacer()
+                    PagePickerViewToggle(showsPhotoPicker: $showsPhotoPicker)
                     if model.isSearching {
                         ProgressView()
                             .controlSize(.small)
@@ -134,6 +136,13 @@ struct Browse2View: View {
                         ? "Choose an album to see its pages."
                         : "Try a different page filter."
                 )
+            } else if showsPhotoPicker {
+                PagePickerGrid(
+                    pages: model.visiblePages,
+                    selectedPageID: model.selectedPhotoID
+                ) { page in
+                    model.selectedPhotoID = page.id
+                }
             } else {
                 List(selection: $model.selectedPhotoID) {
                     ForEach(model.visiblePages) { page in
