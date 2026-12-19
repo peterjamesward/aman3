@@ -2,29 +2,122 @@ import AppKit
 import Photos
 import SwiftUI
 
+enum PagePickerDetailLevel: String {
+    case titleOnly
+    case some
+    case more
+
+    var minimumTileWidth: CGFloat {
+        switch self {
+        case .titleOnly: 112
+        case .some: 92
+        case .more: 140
+        }
+    }
+
+    var maximumTileWidth: CGFloat {
+        switch self {
+        case .titleOnly: 190
+        case .some: 150
+        case .more: 230
+        }
+    }
+
+    var thumbnailSize: CGFloat {
+        switch self {
+        case .titleOnly: 400
+        case .some: 320
+        case .more: 500
+        }
+    }
+}
+
+private enum PagePickerToolbarMode: String, CaseIterable, Identifiable {
+    case list
+    case titleOnly
+    case some
+    case more
+
+    var id: String { rawValue }
+
+    var detailLevel: PagePickerDetailLevel? {
+        switch self {
+        case .list: nil
+        case .titleOnly: .titleOnly
+        case .some: .some
+        case .more: .more
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .list: "list.bullet"
+        case .titleOnly: "photo"
+        case .some: "text.alignleft"
+        case .more: "text.justify"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .list: "List"
+        case .titleOnly: "Image title only"
+        case .some: "Some summary"
+        case .more: "More summary"
+        }
+    }
+}
+
 struct PagePickerViewToggle: View {
     @Binding var showsPhotoPicker: Bool
+    @Binding var detailLevel: PagePickerDetailLevel
+
+    private var selection: Binding<PagePickerToolbarMode> {
+        Binding(
+            get: {
+                guard showsPhotoPicker else { return .list }
+                switch detailLevel {
+                case .titleOnly: return .titleOnly
+                case .some: return .some
+                case .more: return .more
+                }
+            },
+            set: { mode in
+                showsPhotoPicker = mode != .list
+                if let detailLevel = mode.detailLevel {
+                    self.detailLevel = detailLevel
+                }
+            }
+        )
+    }
 
     var body: some View {
-        Picker("Pages view", selection: $showsPhotoPicker) {
-            Image(systemName: "list.bullet")
-                .tag(false)
-            Image(systemName: "square.grid.2x2")
-                .tag(true)
+        Picker("Pages view", selection: selection) {
+            ForEach(PagePickerToolbarMode.allCases) { mode in
+                Image(systemName: mode.symbol)
+                    .accessibilityLabel(mode.label)
+                    .help(mode.label)
+                    .tag(mode)
+            }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(width: 72)
-        .help("Toggle between the page list and photo picker")
+        .frame(width: 136)
     }
 }
 
 struct PagePickerGrid: View {
     let pages: [OCRSearchDocument]
     let selectedPageID: String?
+    let detailLevel: PagePickerDetailLevel
     let onSelect: (OCRSearchDocument) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 92, maximum: 150), spacing: 10)]
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(
+            minimum: detailLevel.minimumTileWidth,
+            maximum: detailLevel.maximumTileWidth
+        ), spacing: 10)]
+    }
 
     var body: some View {
         ScrollView {
@@ -34,7 +127,7 @@ struct PagePickerGrid: View {
                     Button {
                         onSelect(page)
                     } label: {
-                        PagePickerTile(page: page, isSelected: isSelected)
+                        PagePickerTile(page: page, isSelected: isSelected, detailLevel: detailLevel)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
@@ -49,18 +142,21 @@ struct PagePickerGrid: View {
 private struct PagePickerTile: View {
     let page: OCRSearchDocument
     let isSelected: Bool
+    let detailLevel: PagePickerDetailLevel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PagePickerThumbnail(page: page)
+            PagePickerThumbnail(page: page, targetSize: detailLevel.thumbnailSize)
             Text(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
                 .font(.caption)
                 .lineLimit(1)
-            if page.summaryTitle != nil, let summaryText = page.summaryText {
+            if detailLevel != .titleOnly,
+               page.summaryTitle != nil,
+               let summaryText = page.summaryText {
                 Text(summaryText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(detailLevel == .some ? 2 : 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,6 +177,7 @@ private struct PagePickerTile: View {
 
 private struct PagePickerThumbnail: View {
     let page: OCRSearchDocument
+    let targetSize: CGFloat
 
     @StateObject private var model = PagePickerThumbnailModel()
 
@@ -113,8 +210,8 @@ private struct PagePickerThumbnail: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .task(id: page.sourceAssetIdentifier) {
-            model.load(assetIdentifier: page.sourceAssetIdentifier)
+        .task(id: "\(page.sourceAssetIdentifier)-\(Int(targetSize))") {
+            model.load(assetIdentifier: page.sourceAssetIdentifier, targetSize: targetSize)
         }
         .onDisappear {
             model.cancel()
@@ -131,7 +228,7 @@ private final class PagePickerThumbnailModel: ObservableObject {
     private var requestID: PHImageRequestID?
     private var generation = 0
 
-    func load(assetIdentifier: String) {
+    func load(assetIdentifier: String, targetSize: CGFloat) {
         cancel()
         generation += 1
         let currentGeneration = generation
@@ -153,7 +250,7 @@ private final class PagePickerThumbnailModel: ObservableObject {
 
         requestID = PHImageManager.default().requestImage(
             for: asset,
-            targetSize: CGSize(width: 320, height: 320),
+            targetSize: CGSize(width: targetSize, height: targetSize),
             contentMode: .aspectFill,
             options: options
         ) { [weak self] image, info in

@@ -67,6 +67,7 @@ struct BrowseView: View {
     @Binding var cardToOpen: ContentCardRoute?
     @AppStorage("showInnerFolders") private var showInnerFolders = true
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
+    @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -256,7 +257,10 @@ struct BrowseView: View {
                     Text("Pages")
                         .font(.headline)
                     Spacer()
-                    PagePickerViewToggle(showsPhotoPicker: $showsPhotoPicker)
+                    PagePickerViewToggle(
+                        showsPhotoPicker: $showsPhotoPicker,
+                        detailLevel: $photoPickerDetail
+                    )
                     Text("\(model.visiblePages.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -288,7 +292,8 @@ struct BrowseView: View {
                 } else if showsPhotoPicker {
                     PagePickerGrid(
                         pages: model.visiblePages,
-                        selectedPageID: model.selectedPhotoID
+                        selectedPageID: model.selectedPhotoID,
+                        detailLevel: photoPickerDetail
                     ) { page in
                         model.selectedPhotoID = page.id
                     }

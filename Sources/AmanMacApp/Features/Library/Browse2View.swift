@@ -10,6 +10,7 @@ struct Browse2View: View {
     @StateObject private var model = LibraryBrowserModel()
     @State private var albumPrefixFilter = ""
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
+    @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -110,7 +111,10 @@ struct Browse2View: View {
                     Text("Pages")
                         .font(.headline)
                     Spacer()
-                    PagePickerViewToggle(showsPhotoPicker: $showsPhotoPicker)
+                    PagePickerViewToggle(
+                        showsPhotoPicker: $showsPhotoPicker,
+                        detailLevel: $photoPickerDetail
+                    )
                     if model.isSearching {
                         ProgressView()
                             .controlSize(.small)
@@ -139,7 +143,8 @@ struct Browse2View: View {
             } else if showsPhotoPicker {
                 PagePickerGrid(
                     pages: model.visiblePages,
-                    selectedPageID: model.selectedPhotoID
+                    selectedPageID: model.selectedPhotoID,
+                    detailLevel: photoPickerDetail
                 ) { page in
                     model.selectedPhotoID = page.id
                 }
