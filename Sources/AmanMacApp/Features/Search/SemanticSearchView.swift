@@ -18,6 +18,8 @@ struct SemanticSearchView: View {
     @State private var isLoadingRestoredCitations = false
     @State private var didSearch = false
     @State private var selectedCitationID: String?
+    @AppStorage("semanticSearchPagesPhotoPicker") private var showsPhotoPicker = false
+    @AppStorage("semanticSearchPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
@@ -26,32 +28,22 @@ struct SemanticSearchView: View {
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        GeometryReader { geometry in
+            Group {
                 if let errorMessage = retrievalModel.errorMessage {
                     statusMessage("Semantic search failed", detail: errorMessage, isError: true)
                 } else if retrievalModel.isSearching {
                     ProgressView("Preparing on-device semantic search…")
                         .frame(maxWidth: .infinity, minHeight: 160)
                 } else if let restoredCard = visibleRestoredCard {
-                    ContentCardView(card: restoredCard) {
-                        restoredAnswerContent(restoredCard)
-                    }
+                    responseLayout(restoredCard: restoredCard, availableWidth: geometry.size.width)
                 } else if let errorMessage = answerModel.askErrorMessage {
                     statusMessage("Could not answer question", detail: errorMessage, isError: true)
                 } else if answerModel.isAsking {
                     ProgressView("Reasoning over ranked sources…")
                         .frame(maxWidth: .infinity, minHeight: 160)
                 } else if !answerModel.answer.isEmpty {
-                    if !retrievalModel.usedSemanticEmbeddings {
-                        Label(
-                            "Semantic embeddings were unavailable for this question; showing keyword matches.",
-                            systemImage: "info.circle"
-                        )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    }
-                    answerCard
+                    responseLayout(restoredCard: nil, availableWidth: geometry.size.width)
                 } else if didSearch && retrievalModel.sources.isEmpty {
                     statusMessage(
                         "No relevant sources found",
@@ -68,9 +60,7 @@ struct SemanticSearchView: View {
                     )
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 900, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: searchQuery) { query in
             if let restoredCard,
@@ -109,7 +99,17 @@ struct SemanticSearchView: View {
         }
         .onChange(of: answerModel.answerTitle) { _ in persistCurrentOpenCard() }
         .onChange(of: answerModel.answer) { _ in persistCurrentOpenCard() }
-        .onChange(of: answerModel.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
+        .onChange(of: answerModel.citedPages.map(\.page.id)) { pageIDs in
+            persistCurrentOpenCard()
+            if !pageIDs.contains(selectedCitationID ?? "") {
+                selectedCitationID = pageIDs.first
+            }
+        }
+        .onChange(of: restoredCitedPages.map(\.page.id)) { pageIDs in
+            if !pageIDs.contains(selectedCitationID ?? "") {
+                selectedCitationID = pageIDs.first
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             guard !normalized(activeQuestion).isEmpty,
                   normalized(activeQuestion) == normalized(searchQuery) else {
@@ -119,63 +119,148 @@ struct SemanticSearchView: View {
         }
     }
 
+    private func responseLayout(restoredCard: ContentCard?, availableWidth: CGFloat) -> some View {
+        HSplitView {
+            answerPane(restoredCard: restoredCard)
+                .frame(
+                    minWidth: 320,
+                    idealWidth: max(320, availableWidth * 2 / 3),
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
+
+            sourcesPane
+                .frame(
+                    minWidth: 220,
+                    idealWidth: max(220, availableWidth / 3),
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
+        }
+    }
+
+    @ViewBuilder
+    private func answerPane(restoredCard: ContentCard?) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Answer")
+                    .font(.headline)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            if let restoredCard {
+                ContentCardView(card: restoredCard, showsCitationSummary: false) {
+                    restoredAnswerContent(restoredCard)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(8)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !retrievalModel.usedSemanticEmbeddings {
+                        Label(
+                            "Semantic embeddings were unavailable for this question; showing keyword matches.",
+                            systemImage: "info.circle"
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
+                    answerCard
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(8)
+            }
+        }
+    }
+
+    private var sourcesPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Sources")
+                    .font(.headline)
+                Spacer()
+                PagePickerViewToggle(
+                    showsPhotoPicker: $showsPhotoPicker,
+                    detailLevel: $photoPickerDetail
+                )
+                Text(sourceCount.formatted())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            if visibleRestoredCard != nil, isLoadingRestoredCitations {
+                ProgressView("Loading cited sources…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if visibleRestoredCard != nil, let restoredCitationError {
+                Text(restoredCitationError)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(16)
+            } else if sourcePages.isEmpty {
+                Text("No source items")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if showsPhotoPicker {
+                PagePickerGrid(
+                    pages: sourcePages,
+                    selectedPageID: selectedCitationID,
+                    detailLevel: photoPickerDetail
+                ) { page in
+                    selectedCitationID = page.id
+                }
+            } else {
+                List(sourcePages, selection: $selectedCitationID) { page in
+                    PhotoListRow(page: page, previewSearchQuery: activeQuestion)
+                        .appListRow(isSelected: selectedCitationID == page.id)
+                        .tag(page.id as String?)
+                }
+                .appListSurface()
+            }
+        }
+    }
+
     private var answerCard: some View {
-        ContentCardView(card: currentAnswerCard) {
-            VStack(alignment: .leading, spacing: 12) {
+        ContentCardView(card: currentAnswerCard, showsCitationSummary: false) {
+            ScrollView {
                 MarkdownAnswerView(markdown: answerModel.answer)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-
-                if !answerModel.citedPages.isEmpty {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Sources")
-                            .font(.headline)
-                        CitationCarousel(
-                            citations: answerModel.citedPages,
-                            selectedCitationID: selectedCitationID,
-                            onSelect: { selectedCitationID = $0 }
-                        )
-                    }
-                }
+                    .padding(14)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .markdownOutputSurface()
         }
     }
 
     private func restoredAnswerContent(_ card: ContentCard) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ScrollView {
             MarkdownAnswerView(markdown: card.content)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
-
-            if !card.citations.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Sources")
-                        .font(.headline)
-                    if !restoredCitedPages.isEmpty {
-                        CitationCarousel(
-                            citations: restoredCitedPages,
-                            selectedCitationID: selectedCitationID,
-                            onSelect: { selectedCitationID = $0 }
-                        )
-                    } else if let restoredCitationError {
-                        Text(restoredCitationError)
-                            .font(.callout)
-                            .foregroundStyle(.red)
-                    } else if isLoadingRestoredCitations {
-                        ProgressView("Loading cited sources…")
-                            .controlSize(.small)
-                    }
-                }
-            }
+                .padding(14)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .markdownOutputSurface()
+    }
+
+    private var sourcePages: [OCRSearchDocument] {
+        if visibleRestoredCard != nil {
+            return restoredCitedPages.map(\.page)
+        }
+        return answerModel.citedPages.map(\.page)
+    }
+
+    private var sourceCount: Int {
+        visibleRestoredCard?.citations.count ?? answerModel.citedPages.count
     }
 
     private var currentAnswerCard: ContentCard {

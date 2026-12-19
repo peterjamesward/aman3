@@ -338,11 +338,21 @@ struct ContentCardView<Content: View>: View {
     let card: ContentCard
     let content: Content
     let contentPadding: CGFloat
+    let showsCardDetails: Bool
+    let showsCitationSummary: Bool
 
-    init(card: ContentCard, contentPadding: CGFloat = 14, @ViewBuilder content: () -> Content) {
+    init(
+        card: ContentCard,
+        contentPadding: CGFloat = 14,
+        showsCardDetails: Bool = true,
+        showsCitationSummary: Bool = true,
+        @ViewBuilder content: () -> Content
+    ) {
         self.card = card
         self.content = content()
         self.contentPadding = contentPadding
+        self.showsCardDetails = showsCardDetails
+        self.showsCitationSummary = showsCitationSummary
     }
 
     var body: some View {
@@ -366,29 +376,31 @@ struct ContentCardView<Content: View>: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button {
-                    navigateToContentCard(card)
-                } label: {
-                    Label(card.title, systemImage: "arrow.up.right")
-                        .font(card.origin == .knowledgeBase ? .headline.weight(.bold) : .headline)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Open this card's source in \(card.origin.title)")
+                if showsCardDetails {
+                    Button {
+                        navigateToContentCard(card)
+                    } label: {
+                        Label(card.title, systemImage: "arrow.up.right")
+                            .font(card.origin == .knowledgeBase ? .headline.weight(.bold) : .headline)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open this card's source in \(card.origin.title)")
 
-                if !card.context.isEmpty {
-                    Text(card.context)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+                    if !card.context.isEmpty {
+                        Text(card.context)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
                 }
             }
 
             content
 
-            if !card.citations.isEmpty {
+            if showsCardDetails, showsCitationSummary, !card.citations.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(
                         "\(card.citations.count.formatted()) \(card.citations.count == 1 ? "citation" : "citations")",

@@ -30,23 +30,17 @@ struct KnowledgeBaseView: View {
     @Binding var searchRequestID: Int
     @Binding var cardToOpen: ContentCardRoute?
 
-    private enum DetailTab: String, CaseIterable, Identifiable {
-        case citations = "Citations & Image"
-        case facts = "Facts"
-
-        var id: String { rawValue }
-    }
-
     @StateObject private var model = KnowledgeBaseViewModel()
     @State private var selectedEntryID: String?
     @State private var selectedCitationID: String?
     @State private var selectedType = ""
-    @State private var selectedDetailTab = DetailTab.facts
     @State private var pendingSearchResultID: String?
     @State private var pendingCardEntryID: String?
     @State private var restoredFactsCard: ContentCard?
     @State private var lastOpenedCardRouteID: UUID?
     @State private var didSearchAllTypesWithoutMatch = false
+    @AppStorage("knowledgeBasePagesPhotoPicker") private var showsPhotoPicker = false
+    @AppStorage("knowledgeBasePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
 
     private var categoryEntries: [KnowledgeBaseEntry] {
         guard !selectedType.isEmpty else { return model.entries }
@@ -61,10 +55,6 @@ struct KnowledgeBaseView: View {
 
     private var selectedEntry: KnowledgeBaseEntry? {
         filteredEntries.first { $0.id == selectedEntryID }
-    }
-
-    private var selectedPage: OCRSearchDocument? {
-        selectedEntry?.citations.first { $0.id == selectedCitationID }
     }
 
     var body: some View {
@@ -95,7 +85,7 @@ struct KnowledgeBaseView: View {
                     entryList
                         .frame(minWidth: 200, idealWidth: 250, maxWidth: 340)
                     entryDetail
-                        .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -118,7 +108,6 @@ struct KnowledgeBaseView: View {
             guard let pendingCardEntryID,
                   model.entries.contains(where: { $0.id == pendingCardEntryID }) else { return }
             selectedEntryID = pendingCardEntryID
-            selectedDetailTab = .facts
             self.pendingCardEntryID = nil
         }
         .onAppear(perform: restoreCardRoute)
@@ -144,7 +133,6 @@ struct KnowledgeBaseView: View {
         pendingCardEntryID = entryID
         selectedType = ""
         searchQuery = ""
-        selectedDetailTab = .facts
         if model.entries.contains(where: { $0.id == entryID }) {
             selectedEntryID = entryID
             pendingCardEntryID = nil
@@ -249,43 +237,56 @@ struct KnowledgeBaseView: View {
     @ViewBuilder
     private var entryDetail: some View {
         if let entry = selectedEntry {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(entry.title)
                         .font(.title2.weight(.semibold))
-                    Text("\(entry.typeDescription) · \(entry.citations.count.formatted()) item citations")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(entry.typeDescription)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 12)
 
-                Picker("Knowledge details", selection: $selectedDetailTab) {
-                    ForEach(DetailTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 18)
-                .padding(.bottom, 10)
+                Divider()
 
-                switch selectedDetailTab {
-                case .citations:
-                    citationsAndImage(for: entry)
-                case .facts:
-                    if let restoredFactsCard, shouldShowRestoredFactsCard(for: entry) {
-                        restoredFactsView(restoredFactsCard)
-                    } else {
-                        KnowledgeFactsPane(entry: entry)
+                HSplitView {
+                    VStack(spacing: 0) {
+                        paneHeader("Facts")
+                        Divider()
+                        if let restoredFactsCard, shouldShowRestoredFactsCard(for: entry) {
+                            restoredFactsView(restoredFactsCard)
+                        } else {
+                            KnowledgeFactsPane(entry: entry)
+                        }
                     }
+                    .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+
+                    sourcePane(for: entry)
+                        .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         } else {
-            Text("Select an entry to view its citations.")
+            Text("Select an entry to view its facts and sources.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func paneHeader(_ title: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.headline)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func shouldShowRestoredFactsCard(for entry: KnowledgeBaseEntry) -> Bool {
@@ -295,7 +296,12 @@ struct KnowledgeBaseView: View {
     }
 
     private func restoredFactsView(_ card: ContentCard) -> some View {
-        ContentCardView(card: card, contentPadding: 8) {
+        ContentCardView(
+            card: card,
+            contentPadding: 8,
+            showsCardDetails: false,
+            showsCitationSummary: false
+        ) {
             ScrollView {
                 MarkdownAnswerView(markdown: card.displayContent)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -308,26 +314,44 @@ struct KnowledgeBaseView: View {
         .padding(8)
     }
 
-    private func citationsAndImage(for entry: KnowledgeBaseEntry) -> some View {
+    private func sourcePane(for entry: KnowledgeBaseEntry) -> some View {
         VStack(spacing: 0) {
-            CitationCarousel(
-                citations: entry.citations.map { page in
-                    OllamaQuestionAnswer.CitedPage(
-                        page: page,
-                        title: page.summaryTitle ?? "Item \(page.albumPosition + 1)"
-                    )
-                },
-                selectedCitationID: selectedCitationID,
-                onSelect: { selectedCitationID = $0 }
-            )
-
+            HStack {
+                Text("Sources")
+                    .font(.headline)
+                Spacer()
+                PagePickerViewToggle(
+                    showsPhotoPicker: $showsPhotoPicker,
+                    detailLevel: $photoPickerDetail
+                )
+                Text(entry.citations.count.formatted())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             Divider()
-            if let page = selectedPage {
-                PageDetailView(page: page, searchQuery: "")
-            } else {
-                Text("Select a citation to view its scanned image.")
+
+            if entry.citations.isEmpty {
+                Text("No source items")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if showsPhotoPicker {
+                PagePickerGrid(
+                    pages: entry.citations,
+                    selectedPageID: selectedCitationID,
+                    detailLevel: photoPickerDetail
+                ) { page in
+                    selectedCitationID = page.id
+                }
+            } else {
+                List(entry.citations, selection: $selectedCitationID) { page in
+                    PhotoListRow(page: page)
+                        .appListRow(isSelected: selectedCitationID == page.id)
+                        .tag(page.id as String?)
+                }
+                .appListSurface()
             }
         }
     }
@@ -421,7 +445,6 @@ private struct KnowledgeFactsPane: View {
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     @StateObject private var model = KnowledgeFactsViewModel()
     @State private var retryCount = 0
-    @State private var selectedCitationID: String?
 
     private var sourceSignature: String {
         KnowledgeFactsSource.signature(for: entry)
@@ -441,36 +464,20 @@ private struct KnowledgeFactsPane: View {
                 }
             } else if let facts = model.facts {
                 let card = ContentCard.knowledgeBase(entry: entry, facts: facts)
-                ContentCardView(card: card, contentPadding: 8) {
-                    VStack(spacing: 0) {
-                        ScrollView {
-                            MarkdownAnswerView(markdown: card.displayContent)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                                .padding(14)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .markdownOutputSurface()
-
-                        if !entry.citations.isEmpty {
-                            Divider()
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Sources")
-                                    .font(.headline)
-                                CitationCarousel(
-                                    citations: entry.citations.map { page in
-                                        OllamaQuestionAnswer.CitedPage(
-                                            page: page,
-                                            title: page.summaryTitle ?? "Item \(page.albumPosition + 1)"
-                                        )
-                                    },
-                                    selectedCitationID: selectedCitationID,
-                                    onSelect: { selectedCitationID = $0 }
-                                )
-                            }
-                            .padding(.top, 10)
-                        }
+                ContentCardView(
+                    card: card,
+                    contentPadding: 8,
+                    showsCardDetails: false,
+                    showsCitationSummary: false
+                ) {
+                    ScrollView {
+                        MarkdownAnswerView(markdown: card.displayContent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(14)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .markdownOutputSurface()
                 }
             } else if let errorMessage = model.errorMessage {
                 VStack(spacing: 12) {
