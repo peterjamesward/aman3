@@ -23,12 +23,15 @@ struct SearchView: View {
     @State private var pendingCardResultID: String?
     @State private var restoredSeekCard: ContentCard?
     @State private var restoredAskCard: ContentCard?
+    @AppStorage("seekAskPagesPhotoPicker") private var showsPhotoPicker = false
+    @AppStorage("seekAskPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
+    @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
 
     var body: some View {
         Group {
@@ -63,6 +66,10 @@ struct SearchView: View {
                                     Text("Items")
                                         .font(.headline)
                                     Spacer()
+                                    PagePickerViewToggle(
+                                        showsPhotoPicker: $showsPhotoPicker,
+                                        detailLevel: $photoPickerDetail
+                                    )
                                     if model.isSearching {
                                         ProgressView()
                                             .controlSize(.small)
@@ -81,6 +88,16 @@ struct SearchView: View {
                                         "No items in matching folders",
                                         detail: "Try a different folder prefix."
                                     )
+                                } else if showsPhotoPicker {
+                                    PagePickerGrid(
+                                        pages: filteredResults.map(\.document),
+                                        selectedPageID: model.selectedResultID,
+                                        detailLevel: photoPickerDetail,
+                                        citedPageIDs: Set(model.citedPages.map(\.id)),
+                                        onOpenCitedPage: navigateToBrowsePage
+                                    ) { page in
+                                        model.selectedResultID = page.id
+                                    }
                                 } else {
                                     List(filteredResults, selection: $model.selectedResultID) { result in
                                         PhotoListRow(

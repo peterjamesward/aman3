@@ -110,7 +110,25 @@ struct PagePickerGrid: View {
     let pages: [OCRSearchDocument]
     let selectedPageID: String?
     let detailLevel: PagePickerDetailLevel
+    let citedPageIDs: Set<String>
+    let onOpenCitedPage: ((OCRSearchDocument) -> Void)?
     let onSelect: (OCRSearchDocument) -> Void
+
+    init(
+        pages: [OCRSearchDocument],
+        selectedPageID: String?,
+        detailLevel: PagePickerDetailLevel,
+        citedPageIDs: Set<String> = [],
+        onOpenCitedPage: ((OCRSearchDocument) -> Void)? = nil,
+        onSelect: @escaping (OCRSearchDocument) -> Void
+    ) {
+        self.pages = pages
+        self.selectedPageID = selectedPageID
+        self.detailLevel = detailLevel
+        self.citedPageIDs = citedPageIDs
+        self.onOpenCitedPage = onOpenCitedPage
+        self.onSelect = onSelect
+    }
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(
@@ -124,14 +142,32 @@ struct PagePickerGrid: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(pages) { page in
                     let isSelected = selectedPageID == page.id
-                    Button {
-                        onSelect(page)
-                    } label: {
-                        PagePickerTile(page: page, isSelected: isSelected, detailLevel: detailLevel)
+                    ZStack(alignment: .topTrailing) {
+                        Button {
+                            onSelect(page)
+                        } label: {
+                            PagePickerTile(page: page, isSelected: isSelected, detailLevel: detailLevel)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
+                        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+
+                        if citedPageIDs.contains(page.id), let onOpenCitedPage {
+                            Button {
+                                onOpenCitedPage(page)
+                            } label: {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(Color.green.opacity(0.8), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(10)
+                            .accessibilityLabel("Open cited item in Browse")
+                            .help("Open cited item in Browse")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
-                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
                 }
             }
             .padding(12)
