@@ -8,7 +8,7 @@ Choose a Photos folder to import its albums and images. Aman recognizes text on-
 
 ## Browse and search
 
-**Browse** follows the archive's folder hierarchy. Select a folder to see its summary and items in order, then open an item to inspect its image, recognized text, or summary. Search terms can filter the archive, with matching text highlighted on the item preview.
+**Browse** lists the archive's albums. Select an album to see its summary and items in order, then select an item to inspect its image, recognized text, or summary. Filter the album list by prefix or search the archive, with matching text highlighted on the item preview.
 
 **Seek and Ask** searches recognized text across the indexed archive. Seek shows matching items and text snippets; Ask uses those matches to answer a question and cites the items it draws on. The cited items remain available to inspect, keeping an answer connected to its source images and archive locations.
 
