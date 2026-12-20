@@ -10,6 +10,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
         case ask
         case semanticSearch
         case knowledgeBase
+        case researchNote
         case paste
 
         var title: String {
@@ -19,6 +20,7 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             case .ask: "Ask"
             case .semanticSearch: "Semantic Search"
             case .knowledgeBase: "Knowledge Base"
+            case .researchNote: "Research Note"
             case .paste: "Paste"
             }
         }
@@ -55,6 +57,18 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             self.init(
                 id: page.id,
                 title: page.summaryTitle ?? "Item \(page.albumPosition + 1)",
+                location: page.hierarchy.joined(separator: " › "),
+                imageName: page.imageName,
+                sourceAssetIdentifier: page.sourceAssetIdentifier,
+                albumTitle: page.hierarchy.last,
+                author: page.possibleAuthor
+            )
+        }
+
+        init(researchNotePage page: OCRSearchDocument) {
+            self.init(
+                id: page.id,
+                title: page.summaryTitle ?? (page.imageName.isEmpty ? "Item \(page.albumPosition + 1)" : page.imageName),
                 location: page.hierarchy.joined(separator: " › "),
                 imageName: page.imageName,
                 sourceAssetIdentifier: page.sourceAssetIdentifier,
@@ -153,6 +167,8 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             sourceIdentifier ?? citations.first?.id
         case .knowledgeBase:
             sourceIdentifier ?? id.stripPrefix("knowledge-base:")
+        case .researchNote:
+            sourceIdentifier
         case .ask, .semanticSearch, .paste:
             sourceIdentifier
         }
@@ -216,6 +232,23 @@ struct ContentCard: Codable, Hashable, Identifiable, Sendable, Transferable {
             imageName: page.imageName,
             imageAssetIdentifier: page.sourceAssetIdentifier,
             sourceIdentifier: page.id
+        )
+    }
+
+    static func researchNote(_ note: ResearchNote) -> ContentCard {
+        let title = note.citation.map {
+            "\($0.albumTitle ?? "Unfiled") — \($0.title)"
+        } ?? "Research note"
+        return ContentCard(
+            id: "research-note:\(note.id)",
+            origin: .researchNote,
+            title: title,
+            context: note.citation?.location ?? "",
+            content: note.markdown,
+            citations: note.citation.map { [$0] } ?? [],
+            imageName: nil,
+            imageAssetIdentifier: nil,
+            sourceIdentifier: note.id
         )
     }
 

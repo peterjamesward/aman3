@@ -63,6 +63,11 @@ enum ProductArchiveBibliography {
 }
 
 struct ProductContentCard: Codable, Equatable, Identifiable {
+    enum Source: String, Codable, Equatable, Sendable {
+        case researchNotes
+        case contentCards
+    }
+
     enum RenderingHint: String, Codable, CaseIterable, Identifiable {
         case normal
         case code
@@ -172,17 +177,20 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
     var card: ContentCard
     var notes: String?
     var renderingHint: RenderingHint
+    var source: Source?
 
     init(
         id: UUID = UUID(),
         card: ContentCard,
         notes: String? = nil,
-        renderingHint: RenderingHint = .normal
+        renderingHint: RenderingHint = .normal,
+        source: Source? = nil
     ) {
         self.id = id
         self.card = card
         self.notes = notes
         self.renderingHint = renderingHint
+        self.source = source
     }
 
     var renderedMarkdown: String {
@@ -203,6 +211,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         case card
         case notes
         case renderingHint
+        case source
     }
 
     init(from decoder: Decoder) throws {
@@ -211,6 +220,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         card = try container.decode(ContentCard.self, forKey: .card)
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
         renderingHint = try container.decodeIfPresent(RenderingHint.self, forKey: .renderingHint) ?? .normal
+        source = try container.decodeIfPresent(Source.self, forKey: .source)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -219,6 +229,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         try container.encode(card, forKey: .card)
         try container.encodeIfPresent(notes, forKey: .notes)
         try container.encode(renderingHint, forKey: .renderingHint)
+        try container.encodeIfPresent(source, forKey: .source)
     }
 }
 
@@ -659,10 +670,12 @@ struct Product: Codable, Equatable, Identifiable {
     mutating func duplicateCard(_ cardID: UUID) -> Bool {
         guard let location = locateCard(cardID) else { return false }
         let original = chapters[location.chapter].sections[location.section].contentCards[location.card]
+        guard original.source == nil else { return false }
         let duplicate = ProductContentCard(
             card: original.card,
             notes: original.notes,
-            renderingHint: original.renderingHint
+            renderingHint: original.renderingHint,
+            source: original.source
         )
         chapters[location.chapter].sections[location.section].contentCards
             .insert(duplicate, at: location.card + 1)

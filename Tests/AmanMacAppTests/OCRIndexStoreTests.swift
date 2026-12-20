@@ -167,7 +167,7 @@ final class OCRIndexStoreTests: XCTestCase {
             createdAt: createdAt,
             updatedAt: Date(timeIntervalSince1970: 1_700_000_100)
         )
-        try store.saveResearchNote(updatedNote)
+        let savedUpdatedNote = try store.saveResearchNote(updatedNote)
 
         let reopenedStore = try OCRIndexStore(databaseURL: databaseURL)
         XCTAssertEqual(
@@ -175,8 +175,9 @@ final class OCRIndexStoreTests: XCTestCase {
                 workspaceID: workspaceID,
                 forPhotoIdentifier: firstPage.id
             ),
-            updatedNote
+            savedUpdatedNote
         )
+        XCTAssertEqual(savedUpdatedNote.citation, ContentCard.Citation(researchNotePage: firstPage))
         XCTAssertNil(
             try reopenedStore.researchNote(
                 workspaceID: workspaceID,
@@ -185,7 +186,7 @@ final class OCRIndexStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             try reopenedStore.researchNotes(workspaceID: workspaceID),
-            [updatedNote]
+            [savedUpdatedNote]
         )
         XCTAssertEqual(
             try reopenedStore.researchNote(
@@ -199,7 +200,11 @@ final class OCRIndexStoreTests: XCTestCase {
         try reopenedStore.copyResearchNotes(from: workspaceID, to: copyID)
         XCTAssertEqual(
             try reopenedStore.researchNotes(workspaceID: copyID).map(\.markdown),
-            ["Updated markdown."]
+            [savedUpdatedNote.markdown]
+        )
+        XCTAssertEqual(
+            try reopenedStore.researchNotes(workspaceID: copyID).first?.citation,
+            savedUpdatedNote.citation
         )
         try reopenedStore.deleteAllIndexedData()
         XCTAssertEqual(
@@ -207,11 +212,48 @@ final class OCRIndexStoreTests: XCTestCase {
                 workspaceID: workspaceID,
                 forPhotoIdentifier: firstPage.id
             ),
-            updatedNote
+            savedUpdatedNote
         )
         try reopenedStore.deleteResearchNotes(workspaceID: copyID)
         XCTAssertTrue(try reopenedStore.researchNotes(workspaceID: copyID).isEmpty)
-        XCTAssertEqual(try reopenedStore.researchNotes(workspaceID: workspaceID), [updatedNote])
+        XCTAssertEqual(try reopenedStore.researchNotes(workspaceID: workspaceID), [savedUpdatedNote])
+    }
+
+    func testResearchNoteCitationMigrationBackfillsExistingRows() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-research-note-citation-migration-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let page = makeDocument(asset: "asset-citation-migration", position: 0, text: "Source text.")
+        let note = ResearchNote(
+            workspaceID: UUID(),
+            photoID: page.id,
+            markdown: "Legacy note.",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+
+        do {
+            let store = try OCRIndexStore(databaseURL: databaseURL)
+            try store.upsert(page)
+            try store.saveResearchNote(note)
+        }
+
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+        guard let database else {
+            XCTFail("Could not open database for migration fixture.")
+            return
+        }
+        let dropCitationColumn = "ALTER TABLE research_notes DROP COLUMN citation_json"
+        let dropResult = sqlite3_exec(database, dropCitationColumn, nil, nil, nil)
+        sqlite3_close(database)
+        XCTAssertEqual(dropResult, SQLITE_OK)
+
+        let migratedStore = try OCRIndexStore(databaseURL: databaseURL)
+        let migratedNote = try XCTUnwrap(
+            migratedStore.researchNote(workspaceID: note.workspaceID, forPhotoIdentifier: page.id)
+        )
+        XCTAssertEqual(migratedNote.citation, ContentCard.Citation(researchNotePage: page))
     }
 
     func testDeleteAllIndexedDataClearsPhotosAndSearchIndex() throws {

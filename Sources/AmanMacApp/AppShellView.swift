@@ -326,7 +326,11 @@ struct AppShellView: View {
                         if visitedSections.contains(.product) {
                             ProductView(
                                 compactLayout: isCompactLayout,
-                                toggleCompactLayout: { isCompactLayout.toggle() }
+                                isVisible: selection == .product,
+                                toggleCompactLayout: { isCompactLayout.toggle() },
+                                sourceContentCards: parkedCards.map(\.card),
+                                consumeContentCard: removeParkedCard,
+                                returnContentCard: parkCard
                             )
                                 .opacity(selection == .product ? 1 : 0)
                                 .allowsHitTesting(selection == .product)
@@ -577,8 +581,16 @@ struct AppShellView: View {
         case .seek, .ask: .search
         case .semanticSearch: .semanticSearch
         case .knowledgeBase: .knowledgeBase
+        case .researchNote: .product
         case .paste: .product
         }
+    }
+
+    private func removeParkedCard(_ card: ContentCard) {
+        let previousCount = parkedCards.count
+        parkedCards.removeAll { $0.contentHash == card.deduplicationHash }
+        guard parkedCards.count != previousCount else { return }
+        saveParkedCards()
     }
 
     private func parkCard(_ card: ContentCard) {
@@ -909,6 +921,7 @@ private struct CardParkRow: View {
         case .ask: "text.bubble"
         case .semanticSearch: "sparkles"
         case .knowledgeBase: "books.vertical"
+        case .researchNote: "note.text"
         case .paste: "doc.on.clipboard"
         }
     }

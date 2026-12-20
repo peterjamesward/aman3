@@ -212,12 +212,73 @@ final class ProductRepositoryTests: XCTestCase {
             JSONSerialization.jsonObject(with: JSONEncoder().encode(card)) as? [String: Any]
         )
         object.removeValue(forKey: "renderingHint")
+        object.removeValue(forKey: "source")
         let data = try JSONSerialization.data(withJSONObject: object)
 
         let decoded = try JSONDecoder().decode(ProductContentCard.self, from: data)
 
         XCTAssertEqual(decoded.renderingHint, .normal)
+        XCTAssertNil(decoded.source)
         XCTAssertEqual(decoded, ProductContentCard(id: card.id, card: card.card))
+    }
+
+    func testProductCardSourcePersists() throws {
+        let card = ProductContentCard(
+            card: makeCard(id: "source-card", title: "Source card"),
+            source: .contentCards
+        )
+
+        let decoded = try JSONDecoder().decode(
+            ProductContentCard.self,
+            from: JSONEncoder().encode(card)
+        )
+
+        XCTAssertEqual(decoded.source, .contentCards)
+    }
+
+    func testSourceBackedProductCardsCannotBeDuplicated() {
+        let sourceCard = ProductContentCard(
+            card: makeCard(id: "source-card", title: "Source card"),
+            source: .contentCards
+        )
+        var product = Product(name: "Source-backed", contentCards: [sourceCard])
+
+        XCTAssertFalse(product.duplicateCard(sourceCard.id))
+        XCTAssertEqual(product.contentCards, [sourceCard])
+    }
+
+    func testResearchNoteCreatesStableProductSourceCard() {
+        let workspaceID = UUID()
+        let citation = ContentCard.Citation(
+            id: "photo-1",
+            title: "Image title",
+            location: "Research › Folder",
+            imageName: "image.jpg",
+            sourceAssetIdentifier: "asset-1",
+            albumTitle: "Folder"
+        )
+        let note = ResearchNote(
+            workspaceID: workspaceID,
+            photoID: "photo-1",
+            markdown: "Research note content",
+            createdAt: Date(timeIntervalSince1970: 10),
+            updatedAt: Date(timeIntervalSince1970: 20),
+            citation: citation
+        )
+
+        let card = ContentCard.researchNote(note)
+
+        XCTAssertEqual(card.id, "research-note:\(note.id)")
+        XCTAssertEqual(card.origin, .researchNote)
+        XCTAssertEqual(card.title, "Folder — Image title")
+        XCTAssertEqual(card.context, citation.location)
+        XCTAssertEqual(card.content, note.markdown)
+        XCTAssertEqual(card.citations, [citation])
+        XCTAssertEqual(card.sourceIdentifier, note.id)
+
+        let product = Product(name: "Research", contentCards: [ProductContentCard(card: card)])
+        XCTAssertTrue(product.consolidatedMarkdown.contains("Folder — Image title"))
+        XCTAssertTrue(product.consolidatedMarkdown.contains(note.markdown))
     }
 
     func testPastedImageIsPersistedAndIncludedInMarkdownOutput() throws {

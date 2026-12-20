@@ -12,12 +12,17 @@ private final class ProductEditorModel: ObservableObject {
     @Published var citationDetailLevel: ProductCitationDetailLevel = .albumTitle
     @Published private(set) var products: [Product] = []
     @Published private(set) var errorMessage: String?
+    @Published private(set) var researchNotes: [ResearchNote] = []
+    @Published private(set) var researchNoteTitles: [String: String] = [:]
+    @Published private(set) var isLoadingResearchNotes = false
+    @Published private(set) var researchNotesError: String?
     @Published private(set) var suggestingAbstractIDs = Set<UUID>()
     @Published private(set) var abstractSuggestionErrors: [UUID: String] = [:]
 
     private let repository = ProductRepository()
     private var productID: UUID?
     private var savedProduct: Product?
+    private var researchNotesLoadGeneration = 0
 
     var contentCards: [ProductContentCard] {
         chapters.flatMap { $0.sections.flatMap(\.contentCards) }
@@ -39,6 +44,28 @@ private final class ProductEditorModel: ObservableObject {
                 || hasEditedEmptyStructure
         }
         return currentProduct != savedProduct
+    }
+
+    func sourceContentCardsToReturnWhenDiscarding() -> [ContentCard] {
+        let savedIDs = Set(
+            (savedProduct?.contentCards ?? [])
+                .filter { $0.source == .contentCards }
+                .map { $0.card.id }
+        )
+        return contentCards
+            .filter { $0.source == .contentCards && !savedIDs.contains($0.card.id) }
+            .map(\.card)
+    }
+
+    func sourceContentCardsToConsumeWhenDiscarding() -> [ContentCard] {
+        let currentIDs = Set(
+            contentCards
+                .filter { $0.source == .contentCards }
+                .map { $0.card.id }
+        )
+        return (savedProduct?.contentCards ?? [])
+            .filter { $0.source == .contentCards && !currentIDs.contains($0.card.id) }
+            .map(\.card)
     }
 
     private var currentProduct: Product {
@@ -66,6 +93,48 @@ private final class ProductEditorModel: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = "Could not read the product repository: \(error.localizedDescription)"
+        }
+    }
+
+    func researchNoteTitle(_ note: ResearchNote) -> String {
+        researchNoteTitles[note.id] ?? "Image unavailable — \(note.photoID)"
+    }
+
+    func refreshResearchNotes(workspaceID: UUID?) async {
+        researchNotesLoadGeneration += 1
+        let generation = researchNotesLoadGeneration
+        guard let workspaceID else {
+            researchNotes = []
+            researchNoteTitles = [:]
+            researchNotesError = "Research notes are unavailable outside a research window."
+            isLoadingResearchNotes = false
+            return
+        }
+
+        isLoadingResearchNotes = true
+        do {
+            let result = try await Task.detached(priority: .userInitiated) {
+                let store = try OCRIndexStore()
+                let notes = try store.researchNotes(workspaceID: workspaceID)
+                var titles: [String: String] = [:]
+                for note in notes {
+                    guard let photo = try store.photo(withIdentifier: note.photoID) else { continue }
+                    let folderTitle = photo.hierarchy.last ?? "Unfiled"
+                    let imageTitle = photo.summaryTitle ?? photo.imageName
+                    titles[note.id] = "\(folderTitle) — \(imageTitle)"
+                }
+                return (notes, titles)
+            }.value
+            guard generation == researchNotesLoadGeneration, !Task.isCancelled else { return }
+            researchNotes = result.0.sorted { $0.updatedAt > $1.updatedAt }
+            researchNoteTitles = result.1
+            researchNotesError = nil
+        } catch {
+            guard generation == researchNotesLoadGeneration, !Task.isCancelled else { return }
+            researchNotesError = "Could not read research notes: \(error.localizedDescription)"
+        }
+        if generation == researchNotesLoadGeneration {
+            isLoadingResearchNotes = false
         }
     }
 
@@ -154,7 +223,11 @@ private final class ProductEditorModel: ObservableObject {
         errorMessage = nil
     }
 
-    func addCards(_ cards: [ContentCard], to sectionID: UUID? = nil) {
+    func addCards(
+        _ cards: [ContentCard],
+        source: ProductContentCard.Source? = nil,
+        to sectionID: UUID? = nil
+    ) {
         guard !cards.isEmpty else { return }
         if chapters.isEmpty {
             chapters = Self.initialChapters()
@@ -177,6 +250,9 @@ private final class ProductEditorModel: ObservableObject {
         for card in cards {
             if let existing = product.contentCards.first(where: { $0.card.id == card.id }) {
                 product.moveCard(existing.id, toSectionID: destinationID)
+                if let source {
+                    setSource(source, for: card.id, in: &product)
+                }
             } else if let chapterIndex = product.chapters.firstIndex(where: {
                 $0.sections.contains(where: { $0.id == destinationID })
             }),
@@ -184,7 +260,7 @@ private final class ProductEditorModel: ObservableObject {
                 $0.id == destinationID
             }) {
                 product.chapters[chapterIndex].sections[sectionIndex].contentCards
-                    .append(ProductContentCard(card: card))
+                    .append(ProductContentCard(card: card, source: source))
             }
         }
         chapters = product.chapters
@@ -220,12 +296,22 @@ private final class ProductEditorModel: ObservableObject {
         chapters = product.chapters
     }
 
-    func removeCard(id: UUID) {
+    func productCard(id: UUID) -> ProductContentCard? {
+        contentCards.first { $0.id == id }
+    }
+
+    @discardableResult
+    func removeCard(id: UUID) -> ProductContentCard? {
         for chapterIndex in chapters.indices {
             for sectionIndex in chapters[chapterIndex].sections.indices {
-                chapters[chapterIndex].sections[sectionIndex].contentCards.removeAll { $0.id == id }
+                guard let cardIndex = chapters[chapterIndex].sections[sectionIndex].contentCards
+                    .firstIndex(where: { $0.id == id }) else {
+                    continue
+                }
+                return chapters[chapterIndex].sections[sectionIndex].contentCards.remove(at: cardIndex)
             }
         }
+        return nil
     }
 
     func updateRenderingHint(_ hint: ProductContentCard.RenderingHint, for id: UUID) {
@@ -470,6 +556,22 @@ private final class ProductEditorModel: ObservableObject {
         return nil
     }
 
+    private func setSource(
+        _ source: ProductContentCard.Source,
+        for cardID: String,
+        in product: inout Product
+    ) {
+        for chapterIndex in product.chapters.indices {
+            for sectionIndex in product.chapters[chapterIndex].sections.indices {
+                for cardIndex in product.chapters[chapterIndex].sections[sectionIndex].contentCards.indices {
+                    if product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].card.id == cardID {
+                        product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].source = source
+                    }
+                }
+            }
+        }
+    }
+
     private static func initialChapters() -> [ProductChapter] {
         [
             ProductChapter(
@@ -480,16 +582,55 @@ private final class ProductEditorModel: ObservableObject {
     }
 }
 
+private struct ProductSourceDragItem: Codable, Sendable, Transferable {
+    let card: ContentCard
+    let source: ProductContentCard.Source
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(contentType: .json) { item in
+            try JSONEncoder().encode(item)
+        } importing: { data in
+            try JSONDecoder().decode(ProductSourceDragItem.self, from: data)
+        }
+    }
+}
+
 struct ProductView: View {
+    private enum RightPane: String, CaseIterable, Identifiable {
+        case preview
+        case researchNotes
+        case contentCards
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .preview: "Preview"
+            case .researchNotes: "Research Notes"
+            case .contentCards: "Content Cards"
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .preview: "doc.text.magnifyingglass"
+            case .researchNotes: "note.text"
+            case .contentCards: "rectangle.stack"
+            }
+        }
+    }
+
     private enum PendingAction {
         case newProduct
         case openProduct(UUID)
     }
 
     @StateObject private var model = ProductEditorModel()
+    @Environment(\.researchWorkspaceID) private var researchWorkspaceID
     @State private var isOpenSheetPresented = false
     @State private var isDiscardConfirmationPresented = false
     @State private var pendingAction: PendingAction?
+    @State private var selectedRightPane = RightPane.preview
     @State private var collapsedChapterIDs = Set<UUID>()
     @State private var collapsedSectionIDs = Set<UUID>()
     @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
@@ -500,11 +641,26 @@ struct ProductView: View {
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     private let compactLayout: Bool
+    private let isVisible: Bool
     private let toggleCompactLayout: () -> Void
+    private let sourceContentCards: [ContentCard]
+    private let consumeContentCard: (ContentCard) -> Void
+    private let returnContentCard: (ContentCard) -> Void
 
-    init(compactLayout: Bool = false, toggleCompactLayout: @escaping () -> Void) {
+    init(
+        compactLayout: Bool = false,
+        isVisible: Bool,
+        toggleCompactLayout: @escaping () -> Void,
+        sourceContentCards: [ContentCard],
+        consumeContentCard: @escaping (ContentCard) -> Void,
+        returnContentCard: @escaping (ContentCard) -> Void
+    ) {
         self.compactLayout = compactLayout
+        self.isVisible = isVisible
         self.toggleCompactLayout = toggleCompactLayout
+        self.sourceContentCards = sourceContentCards
+        self.consumeContentCard = consumeContentCard
+        self.returnContentCard = returnContentCard
     }
 
     var body: some View {
@@ -711,7 +867,7 @@ struct ProductView: View {
                                                                 after: $1
                                                             )
                                                         },
-                                                        remove: { model.removeCard(id: productCard.id) }
+                                                        remove: { removeProductCard(id: productCard.id) }
                                                     )
 
                                                     if model.usesSections,
@@ -775,42 +931,28 @@ struct ProductView: View {
                 .frame(minWidth: 250, idealWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
 
                 VStack(spacing: 0) {
-                    HStack {
-                        Text("Consolidated Markdown")
-                            .font(.headline)
-                        Spacer()
-                        Picker("Citation locality", selection: $model.citationLocality) {
-                            ForEach(ProductCitationLocality.allCases) { locality in
-                                Text(locality.title).tag(locality)
-                            }
+                    Picker("Product pane", selection: $selectedRightPane) {
+                        ForEach(RightPane.allCases) { pane in
+                            Label(pane.title, systemImage: pane.symbolName)
+                                .labelStyle(.iconOnly)
+                                .help(pane.title)
+                                .tag(pane)
                         }
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("Citation locality")
-                        Picker("Citation details", selection: $model.citationDetailLevel) {
-                            ForEach(ProductCitationDetailLevel.allCases) { detail in
-                                Text(detail.title).tag(detail)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("Citation detail level")
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Product pane")
                     .padding(.horizontal, 14)
                     .padding(.vertical, compactLayout ? 6 : 10)
-
                     Divider()
 
-                    if model.consolidatedMarkdown.isEmpty {
-                        Text("The consolidated content will appear here.")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            MarkdownAnswerView(markdown: model.consolidatedMarkdown)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                                .padding(14)
-                        }
-                        .markdownOutputSurface()
+                    switch selectedRightPane {
+                    case .preview:
+                        previewPane
+                    case .researchNotes:
+                        researchNotesPane
+                    case .contentCards:
+                        contentCardsPane
                     }
                 }
                 .frame(minWidth: 250, maxWidth: .infinity, maxHeight: .infinity)
@@ -882,9 +1024,205 @@ struct ProductView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .task(id: "\(isVisible)-\(selectedRightPane.rawValue)") {
+            if isVisible, selectedRightPane == .researchNotes {
+                await model.refreshResearchNotes(workspaceID: researchWorkspaceID)
+            }
+        }
         .task {
             model.refreshProducts()
         }
+    }
+
+    private var availableContentCards: [ContentCard] {
+        let assignedIDs = Set(model.contentCards.map(\.card.id))
+        return sourceContentCards.filter { !assignedIDs.contains($0.id) }
+    }
+
+    private var availableResearchNotes: [ResearchNote] {
+        let assignedIDs = Set(
+            model.contentCards
+                .filter { $0.card.origin == .researchNote }
+                .compactMap { $0.card.sourceIdentifier }
+        )
+        return model.researchNotes.filter {
+            !assignedIDs.contains($0.id)
+                && !$0.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private var previewPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Consolidated Markdown")
+                    .font(.headline)
+                Spacer()
+                Picker("Citation locality", selection: $model.citationLocality) {
+                    ForEach(ProductCitationLocality.allCases) { locality in
+                        Text(locality.title).tag(locality)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel("Citation locality")
+                Picker("Citation details", selection: $model.citationDetailLevel) {
+                    ForEach(ProductCitationDetailLevel.allCases) { detail in
+                        Text(detail.title).tag(detail)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel("Citation detail level")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, compactLayout ? 6 : 10)
+
+            Divider()
+
+            if model.consolidatedMarkdown.isEmpty {
+                Text("The consolidated content will appear here.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    MarkdownAnswerView(markdown: model.consolidatedMarkdown)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(14)
+                }
+                .markdownOutputSurface()
+            }
+        }
+    }
+
+    private var researchNotesPane: some View {
+        VStack(spacing: 0) {
+            sourceListHeader(title: "Research Notes", count: availableResearchNotes.count)
+            Divider()
+
+            if model.isLoadingResearchNotes {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.researchNotesError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if availableResearchNotes.isEmpty {
+                Text("No available research notes. Drag notes here to return them.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(availableResearchNotes) { note in
+                            researchNoteRow(note)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+        }
+        .dropDestination(for: String.self) { values, _ in
+            returnToSourceList(values, source: .researchNotes)
+        }
+    }
+
+    private var contentCardsPane: some View {
+        VStack(spacing: 0) {
+            sourceListHeader(title: "Content Cards", count: availableContentCards.count)
+            Divider()
+
+            if availableContentCards.isEmpty {
+                Text("No available content cards. Drag cards here to return them.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(availableContentCards) { card in
+                            contentCardRow(card)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+        }
+        .dropDestination(for: String.self) { values, _ in
+            returnToSourceList(values, source: .contentCards)
+        }
+    }
+
+    private func sourceListHeader(title: String, count: Int) -> some View {
+        HStack {
+            Text(title)
+                .font(.headline)
+            Spacer()
+            Text(count.formatted())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, compactLayout ? 6 : 10)
+    }
+
+    private func researchNoteRow(_ note: ResearchNote) -> some View {
+        let card = ContentCard.researchNote(note)
+        return VStack(alignment: .leading, spacing: compactLayout ? 3 : 5) {
+            Text(model.researchNoteTitle(note))
+                .font(.headline)
+                .lineLimit(2)
+            Text(note.markdown)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(compactLayout ? 2 : 5)
+            Text("Updated \(note.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compactLayout ? 8 : 10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(.quaternary, lineWidth: 1)
+        }
+        .draggable(ProductSourceDragItem(card: card, source: .researchNotes))
+        .help("Drag this note into Product Structure")
+    }
+
+    private func contentCardRow(_ card: ContentCard) -> some View {
+        let preview = card.displayContent.isEmpty
+            ? (card.pastedImagePNGData == nil ? "No text preview" : "Pasted image")
+            : card.displayContent
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(card.title)
+                .font(.headline)
+                .lineLimit(2)
+            if !card.context.isEmpty {
+                Text(card.context)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Text(preview)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(.quaternary, lineWidth: 1)
+        }
+        .draggable(ProductSourceDragItem(card: card, source: .contentCards))
+        .help("Drag this content card into Product Structure")
     }
 
     private func chapterTitleBinding(_ id: UUID) -> Binding<String> {
@@ -946,13 +1284,25 @@ struct ProductView: View {
         guard !providers.isEmpty else { return false }
         Task { @MainActor in
             do {
-                var cards: [ContentCard] = []
+                var cards: [(card: ContentCard, source: ProductContentCard.Source?)] = []
                 var existingCardIDs: [UUID] = []
                 for provider in providers {
                     if let id = try await productCardID(from: provider) {
                         existingCardIDs.append(id)
+                    } else if let sourceCard = try await productSourceCard(from: provider) {
+                        cards.append((sourceCard.card, sourceCard.source))
                     } else if let card = try await contentCard(from: provider) {
-                        cards.append(card)
+                        let source: ProductContentCard.Source?
+                        if card.origin == .researchNote {
+                            source = .researchNotes
+                        } else if sourceContentCards.contains(where: {
+                            $0.deduplicationHash == card.deduplicationHash
+                        }) {
+                            source = .contentCards
+                        } else {
+                            source = nil
+                        }
+                        cards.append((card, source))
                     }
                 }
                 guard !cards.isEmpty || !existingCardIDs.isEmpty else {
@@ -966,7 +1316,13 @@ struct ProductView: View {
                         model.moveCardToLastSection(id: id)
                     }
                 }
-                model.addCards(cards, to: sectionID)
+                for sourceCard in cards {
+                    model.addCards([sourceCard.card], source: sourceCard.source, to: sectionID)
+                    if sourceCard.source == .contentCards,
+                       model.contentCards.contains(where: { $0.card.id == sourceCard.card.id }) {
+                        consumeContentCard(sourceCard.card)
+                    }
+                }
                 model.clearError()
             } catch {
                 model.reportError("Could not read dropped content: \(error.localizedDescription)")
@@ -984,6 +1340,14 @@ struct ProductView: View {
             return nil
         }
         return id
+    }
+
+    private func productSourceCard(from provider: NSItemProvider) async throws -> ProductSourceDragItem? {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.json.identifier),
+              let data = try await droppedData(from: provider, type: .json) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(ProductSourceDragItem.self, from: data)
     }
 
     private func contentCard(from provider: NSItemProvider) async throws -> ContentCard? {
@@ -1012,6 +1376,31 @@ struct ProductView: View {
         }
 
         return nil
+    }
+
+    private func returnToSourceList(_ values: [String], source: ProductContentCard.Source) -> Bool {
+        var didReturnCard = false
+        for value in values {
+            guard let id = ProductCardDragPayload.cardID(from: value),
+                  model.productCard(id: id)?.source == source,
+                  let returnedCard = model.removeCard(id: id) else {
+                continue
+            }
+            if source == .contentCards,
+               !model.contentCards.contains(where: { $0.card.id == returnedCard.card.id }) {
+                returnContentCard(returnedCard.card)
+            }
+            didReturnCard = true
+        }
+        return didReturnCard
+    }
+
+    private func removeProductCard(id: UUID) {
+        guard let removedCard = model.removeCard(id: id) else { return }
+        if removedCard.source == .contentCards,
+           !model.contentCards.contains(where: { $0.card.id == removedCard.card.id }) {
+            returnContentCard(removedCard.card)
+        }
     }
 
     private func droppedData(from provider: NSItemProvider, type: UTType) async throws -> Data? {
@@ -1098,6 +1487,8 @@ struct ProductView: View {
 
     private func performPendingAction() {
         guard let pendingAction else { return }
+        model.sourceContentCardsToReturnWhenDiscarding().forEach(returnContentCard)
+        model.sourceContentCardsToConsumeWhenDiscarding().forEach(consumeContentCard)
         perform(pendingAction)
         self.pendingAction = nil
     }
@@ -1424,14 +1815,27 @@ private struct ProductCardRow: View {
                     Button(action: duplicate) {
                         Image(systemName: "plus.square.on.square")
                     }
-                    .help("Duplicate this card in the product")
+                    .disabled(productCard.source != nil)
+                    .help(
+                        productCard.source == nil
+                            ? "Duplicate this card in the product"
+                            : "Return this card to its source instead of duplicating it"
+                    )
                     .accessibilityLabel("Duplicate this card in the product")
 
                     Button(action: remove) {
                         Image(systemName: "xmark")
                     }
-                    .help("Remove card from product")
-                    .accessibilityLabel("Remove card from product")
+                    .help(
+                        productCard.source == nil
+                            ? "Remove card from product"
+                            : "Return card to its source list"
+                    )
+                    .accessibilityLabel(
+                        productCard.source == nil
+                            ? "Remove card from product"
+                            : "Return card to its source list"
+                    )
                 }
                 Spacer(minLength: 4)
                 Menu {

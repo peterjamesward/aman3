@@ -84,6 +84,7 @@ final class OCRIndexStore {
         sqlite3_busy_timeout(database, 5_000)
         try execute("PRAGMA foreign_keys = ON")
         try createSchema()
+        try migrateResearchNoteCitationsIfNeeded()
         try migrateImageNoteSearchIndexIfNeeded()
         try migrateKnowledgeIdentityIfNeeded()
         try migrateKnowledgeTypeCatalogIfNeeded()
@@ -996,7 +997,7 @@ final class OCRIndexStore {
         forPhotoIdentifier photoID: String
     ) throws -> ResearchNote? {
         let statement = try prepare("""
-            SELECT workspace_id, photo_id, markdown, created_at, updated_at
+            SELECT workspace_id, photo_id, markdown, created_at, updated_at, citation_json
             FROM research_notes
             WHERE workspace_id = ? AND photo_id = ?
             """)
@@ -1011,7 +1012,7 @@ final class OCRIndexStore {
 
     func researchNotes(workspaceID: UUID) throws -> [ResearchNote] {
         let statement = try prepare("""
-            SELECT workspace_id, photo_id, markdown, created_at, updated_at
+            SELECT workspace_id, photo_id, markdown, created_at, updated_at, citation_json
             FROM research_notes
             WHERE workspace_id = ?
             ORDER BY created_at, photo_id
@@ -1028,24 +1029,36 @@ final class OCRIndexStore {
         }
     }
 
-    func saveResearchNote(_ note: ResearchNote) throws {
+    @discardableResult
+    func saveResearchNote(_ note: ResearchNote) throws -> ResearchNote {
+        var noteToSave = note
+        if noteToSave.citation == nil, let page = try photo(withIdentifier: note.photoID) {
+            noteToSave.citation = ContentCard.Citation(researchNotePage: page)
+        }
         try transaction {
             let statement = try prepare("""
                 INSERT INTO research_notes (
-                    workspace_id, photo_id, markdown, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
+                    workspace_id, photo_id, markdown, citation_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workspace_id, photo_id) DO UPDATE SET
                     markdown = excluded.markdown,
+                    citation_json = COALESCE(excluded.citation_json, research_notes.citation_json),
                     updated_at = excluded.updated_at
                 """)
             defer { sqlite3_finalize(statement) }
-            bind(note.workspaceID.uuidString.lowercased(), to: statement, at: 1)
-            bind(note.photoID, to: statement, at: 2)
-            bind(note.markdown, to: statement, at: 3)
-            sqlite3_bind_double(statement, 4, note.createdAt.timeIntervalSince1970)
-            sqlite3_bind_double(statement, 5, note.updatedAt.timeIntervalSince1970)
+            bind(noteToSave.workspaceID.uuidString.lowercased(), to: statement, at: 1)
+            bind(noteToSave.photoID, to: statement, at: 2)
+            bind(noteToSave.markdown, to: statement, at: 3)
+            if let citation = noteToSave.citation {
+                bind(try encode(citation), to: statement, at: 4)
+            } else {
+                sqlite3_bind_null(statement, 4)
+            }
+            sqlite3_bind_double(statement, 5, noteToSave.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(statement, 6, noteToSave.updatedAt.timeIntervalSince1970)
             try stepDone(statement)
         }
+        return noteToSave
     }
 
     func deleteResearchNote(workspaceID: UUID, forPhotoIdentifier photoID: String) throws {
@@ -1063,9 +1076,9 @@ final class OCRIndexStore {
         try transaction {
             let statement = try prepare("""
                 INSERT INTO research_notes (
-                    workspace_id, photo_id, markdown, created_at, updated_at
+                    workspace_id, photo_id, markdown, citation_json, created_at, updated_at
                 )
-                SELECT ?, photo_id, markdown, created_at, updated_at
+                SELECT ?, photo_id, markdown, citation_json, created_at, updated_at
                 FROM research_notes
                 WHERE workspace_id = ?
                 """)
@@ -1199,6 +1212,7 @@ final class OCRIndexStore {
                 markdown TEXT NOT NULL,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
+                citation_json TEXT,
                 PRIMARY KEY(workspace_id, photo_id)
             );
             CREATE TABLE IF NOT EXISTS semantic_chunks (
@@ -1268,6 +1282,7 @@ final class OCRIndexStore {
         try ensureColumn("knowledge_model", declaration: "TEXT")
         try ensureColumn("knowledge_prompt_version", declaration: "INTEGER")
         try ensureColumn("image_note", declaration: "TEXT NOT NULL DEFAULT ''")
+        try ensureTableColumn("research_notes", name: "citation_json", declaration: "TEXT")
         try ensureTableColumn(
             "knowledge_citations",
             name: "types",
@@ -1278,6 +1293,42 @@ final class OCRIndexStore {
             name: "observed_types",
             declaration: "TEXT NOT NULL DEFAULT '[]'"
         )
+    }
+
+    private func migrateResearchNoteCitationsIfNeeded() throws {
+        let statement = try prepare("""
+            SELECT workspace_id, photo_id
+            FROM research_notes
+            WHERE citation_json IS NULL
+            """)
+        defer { sqlite3_finalize(statement) }
+
+        var notes: [(workspaceID: String, photoID: String)] = []
+        while true {
+            let result = sqlite3_step(statement)
+            if result == SQLITE_DONE { break }
+            guard result == SQLITE_ROW else { throw databaseError() }
+            notes.append((columnText(statement, 0), columnText(statement, 1)))
+        }
+        guard !notes.isEmpty else { return }
+
+        try transaction {
+            let update = try prepare("""
+                UPDATE research_notes
+                SET citation_json = ?
+                WHERE workspace_id = ? AND photo_id = ? AND citation_json IS NULL
+                """)
+            defer { sqlite3_finalize(update) }
+            for note in notes {
+                guard let page = try photo(withIdentifier: note.photoID) else { continue }
+                sqlite3_reset(update)
+                sqlite3_clear_bindings(update)
+                bind(try encode(ContentCard.Citation(researchNotePage: page)), to: update, at: 1)
+                bind(note.workspaceID, to: update, at: 2)
+                bind(note.photoID, to: update, at: 3)
+                try stepDone(update)
+            }
+        }
     }
 
     private func migrateImageNoteSearchIndexIfNeeded() throws {
@@ -1583,7 +1634,8 @@ final class OCRIndexStore {
             photoID: columnText(statement, 1),
             markdown: columnText(statement, 2),
             createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)),
-            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4))
+            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
+            citation: try optionalColumnText(statement, 5).map { try decode($0) }
         )
     }
 

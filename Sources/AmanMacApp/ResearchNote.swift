@@ -7,6 +7,7 @@ struct ResearchNote: Codable, Equatable, Identifiable, Sendable {
     var markdown: String
     let createdAt: Date
     var updatedAt: Date
+    var citation: ContentCard.Citation? = nil
 
     var id: String {
         "\(workspaceID.uuidString.lowercased())|\(photoID)"
@@ -138,13 +139,14 @@ final class ResearchNoteEditorModel: ObservableObject {
         )
         isSaving = true
         defer { isSaving = false }
+
         do {
-            try await Task.detached(priority: .userInitiated) {
+            let savedNote = try await Task.detached(priority: .userInitiated) {
                 try OCRIndexStore().saveResearchNote(newNote)
             }.value
             guard self.workspaceID == workspaceID, self.photoID == photoID else { return }
-            note = newNote
-            markdown = newNote.markdown
+            note = savedNote
+            markdown = savedNote.markdown
             errorMessage = nil
         } catch {
             guard self.workspaceID == workspaceID, self.photoID == photoID else { return }
@@ -190,11 +192,11 @@ final class ResearchNoteEditorModel: ObservableObject {
             pendingSave = nil
             isSaving = true
             do {
-                try await Task.detached(priority: .userInitiated) {
+                let savedNote = try await Task.detached(priority: .userInitiated) {
                     try OCRIndexStore().saveResearchNote(noteToSave)
                 }.value
                 if self.note?.id == noteToSave.id {
-                    note = noteToSave
+                    note = savedNote
                     errorMessage = nil
                 }
             } catch {
