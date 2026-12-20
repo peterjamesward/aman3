@@ -198,57 +198,59 @@ struct AppShellView: View {
                     .background(Color(nsColor: .windowBackgroundColor))
                 }
                 VStack(spacing: 0) {
-                    HStack(spacing: 12) {
-                        Text((selection ?? .overview).title)
-                            .font(.title2.weight(.semibold))
-                        if selection != .semanticSearch {
-                            Spacer()
-                        }
+                    if selection != .product {
+                        HStack(spacing: 12) {
+                            Text((selection ?? .overview).title)
+                                .font(.title2.weight(.semibold))
+                            if selection != .semanticSearch {
+                                Spacer()
+                            }
 
-                        if selection == .overview {
-                            Toggle("Sample activity", isOn: $showSampleActivity)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-                                .help("Show or hide sample activity")
-                        }
+                            if selection == .overview {
+                                Toggle("Sample activity", isOn: $showSampleActivity)
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+                                    .help("Show or hide sample activity")
+                            }
 
-                        if selection == .browse {
-                            SearchTermPicker(selection: $searchTermMode)
-                            SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
-                        } else if selection == .search {
-                            SearchTermPicker(selection: $searchTermMode)
-                            SearchBar(query: $searchQuery, onSubmit: performSearch)
-                        } else if selection == .semanticSearch {
-                            SearchBar(
-                                query: $semanticSearchQuery,
-                                onSubmit: performSemanticSearch,
-                                placeholder: "Ask a question about your archive",
-                                searchHelp: "Search semantically",
-                                isProminent: true,
-                                recentQueries: recentSemanticQuestions.questions,
-                                onSelectRecent: selectRecentSemanticQuestion
-                            )
-                        } else if selection == .knowledgeBase {
-                            SearchBar(
-                                query: $knowledgeBaseSearchQuery,
-                                onSubmit: performKnowledgeBaseSearch,
-                                placeholder: "Search knowledge base",
-                                searchHelp: "Search all knowledge types"
-                            )
-                        }
+                            if selection == .browse {
+                                SearchTermPicker(selection: $searchTermMode)
+                                SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
+                            } else if selection == .search {
+                                SearchTermPicker(selection: $searchTermMode)
+                                SearchBar(query: $searchQuery, onSubmit: performSearch)
+                            } else if selection == .semanticSearch {
+                                SearchBar(
+                                    query: $semanticSearchQuery,
+                                    onSubmit: performSemanticSearch,
+                                    placeholder: "Ask a question about your archive",
+                                    searchHelp: "Search semantically",
+                                    isProminent: true,
+                                    recentQueries: recentSemanticQuestions.questions,
+                                    onSelectRecent: selectRecentSemanticQuestion
+                                )
+                            } else if selection == .knowledgeBase {
+                                SearchBar(
+                                    query: $knowledgeBaseSearchQuery,
+                                    onSubmit: performKnowledgeBaseSearch,
+                                    placeholder: "Search knowledge base",
+                                    searchHelp: "Search all knowledge types"
+                                )
+                            }
 
-                        Button {
-                            isCompactLayout.toggle()
-                        } label: {
-                            Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                            Button {
+                                isCompactLayout.toggle()
+                            } label: {
+                                Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                            }
+                            .buttonStyle(.plain)
+                            .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
                         }
-                        .buttonStyle(.plain)
-                        .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 14)
+
+                        Divider()
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 14)
-
-                    Divider()
 
                     ZStack {
                         if visitedSections.contains(.overview) {
@@ -322,7 +324,10 @@ struct AppShellView: View {
                         }
 
                         if visitedSections.contains(.product) {
-                            ProductView(compactLayout: isCompactLayout)
+                            ProductView(
+                                compactLayout: isCompactLayout,
+                                toggleCompactLayout: { isCompactLayout.toggle() }
+                            )
                                 .opacity(selection == .product ? 1 : 0)
                                 .allowsHitTesting(selection == .product)
                                 .accessibilityHidden(selection != .product)

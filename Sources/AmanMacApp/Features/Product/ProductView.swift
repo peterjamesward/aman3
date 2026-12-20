@@ -500,9 +500,11 @@ struct ProductView: View {
     @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
     @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     private let compactLayout: Bool
+    private let toggleCompactLayout: () -> Void
 
-    init(compactLayout: Bool = false) {
+    init(compactLayout: Bool = false, toggleCompactLayout: @escaping () -> Void) {
         self.compactLayout = compactLayout
+        self.toggleCompactLayout = toggleCompactLayout
     }
 
     var body: some View {
@@ -510,37 +512,45 @@ struct ProductView: View {
             HStack(spacing: 12) {
                 TextField("Product name", text: $model.productName)
                     .textFieldStyle(.roundedBorder)
+                    .font(.title2.weight(.semibold))
+                    .frame(minWidth: 100, idealWidth: 240, maxWidth: 300)
                     .accessibilityLabel("Product name")
+                    .help("Edit product name")
 
-                Button {
+                Spacer(minLength: 12)
+
+                Button("New") {
                     request(.newProduct)
-                } label: {
-                    Label("New", systemImage: "plus")
                 }
+                .help("Create a new product")
 
-                Button {
+                Button("Open…") {
                     model.refreshProducts()
                     isOpenSheetPresented = true
-                } label: {
-                    Label("Open…", systemImage: "folder")
                 }
+                .help("Open a saved product")
 
-                Button {
+                Button("Save") {
                     model.saveProduct()
-                } label: {
-                    Label("Save", systemImage: "square.and.arrow.down")
                 }
                 .disabled(model.productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut("s", modifiers: .command)
+                .help("Save product")
 
-                Button(action: exportMySTProject) {
-                    Label("Export MyST…", systemImage: "square.and.arrow.up")
+                Button("Export MyST…", action: exportMySTProject)
+                    .disabled(model.productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .help("Export this Product as a MyST book project")
+
+                Button {
+                    toggleCompactLayout()
+                } label: {
+                    Image(systemName: compactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                 }
-                .disabled(model.productName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("Export this Product as a MyST book project")
+                .buttonStyle(.plain)
+                .help(compactLayout ? "Use comfortable spacing" : "Use compact spacing")
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, compactLayout ? 7 : 12)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
 
             Divider()
 
