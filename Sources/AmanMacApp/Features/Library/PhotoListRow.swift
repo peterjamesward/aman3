@@ -5,6 +5,7 @@ struct PhotoListRow: View {
     @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
     @Environment(\.navigateToImagePage) private var navigateToImagePage
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.researchWorkspaceID) private var researchWorkspaceID
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
     var isCited = false
@@ -32,7 +33,10 @@ struct PhotoListRow: View {
             case .inPlace:
                 navigateToImagePage(page)
             case .newWindow:
-                openWindow(id: ImageViewerWindow.windowID, value: page.id)
+                openWindow(
+                    id: ImageViewerWindow.windowID,
+                    value: ImageViewerRequest(pageID: page.id, researchID: researchWorkspaceID)
+                )
             }
         }
         .onDisappear {

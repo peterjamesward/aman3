@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct ImageViewerRequest: Codable, Hashable, Sendable {
+    let pageID: String
+    let researchID: UUID?
+}
+
 @MainActor
 private final class ImageViewerWindowModel: ObservableObject {
     @Published private(set) var page: OCRSearchDocument?
@@ -29,9 +34,12 @@ private final class ImageViewerWindowModel: ObservableObject {
 struct ImageViewerWindow: View {
     static let windowID = "ImageViewerWindow"
 
-    @Binding var pageID: String?
+    @Binding var request: ImageViewerRequest?
     var showsWindowTitle = true
     @StateObject private var model = ImageViewerWindowModel()
+    @StateObject private var researchNoteModel = ResearchNoteEditorModel()
+    @State private var showsResearchNote = false
+    @State private var confirmsResearchNoteDeletion = false
 
     @ViewBuilder
     var body: some View {
@@ -49,43 +57,177 @@ struct ImageViewerWindow: View {
                 Text(toolbarTitle)
                     .font(.headline.weight(.bold))
                 Spacer()
+                if request?.researchID != nil {
+                    Button(action: toggleResearchNote) {
+                        Image(systemName: researchNoteModel.note == nil ? "square.and.pencil" : "note.text")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(researchNoteModel.isLoading || researchNoteModel.isSaving)
+                    .help(researchNoteButtonTitle)
+                    .accessibilityLabel(researchNoteButtonTitle)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
             Divider()
 
-            Group {
-                if let page = model.page {
-                    PageDetailView(
-                        page: page,
-                        searchQuery: "",
-                        showsPageContext: false,
-                        showsPreviewTabs: false
-                    )
-                } else if let errorMessage = model.errorMessage {
-                    VStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.secondary)
-                        Text("Could not open image")
-                            .font(.headline)
-                        Text(errorMessage)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ProgressView("Loading image…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HSplitView {
+                imageContent
+                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                if showsResearchNote {
+                    researchNotePane
+                        .frame(minWidth: 240, idealWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
-        .task(id: pageID) {
-            guard let pageID else { return }
-            await model.loadPage(withID: pageID)
+        .task(id: request) {
+            guard let request else { return }
+            async let pageTask: Void = model.loadPage(withID: request.pageID)
+            async let noteTask: Void = researchNoteModel.load(
+                workspaceID: request.researchID,
+                photoID: request.pageID
+            )
+            await pageTask
+            await noteTask
+        }
+        .onChange(of: request) { _ in
+            showsResearchNote = false
+        }
+        .confirmationDialog(
+            "Delete this research note?",
+            isPresented: $confirmsResearchNoteDeletion,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Note", role: .destructive) {
+                Task {
+                    await researchNoteModel.deleteNote()
+                    if researchNoteModel.note == nil {
+                        showsResearchNote = false
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the note for this image in the current research window.")
+        }
+    }
+
+    @ViewBuilder
+    private var imageContent: some View {
+        if let page = model.page {
+            PageDetailView(
+                page: page,
+                searchQuery: "",
+                showsPageContext: false,
+                showsPreviewTabs: false
+            )
+        } else if let errorMessage = model.errorMessage {
+            VStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.secondary)
+                Text("Could not open image")
+                    .font(.headline)
+                Text(errorMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ProgressView("Loading image…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var researchNotePane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Research Note", systemImage: "note.text")
+                    .font(.headline)
+                Spacer()
+                if researchNoteModel.isSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Saving research note")
+                }
+                Button(role: .destructive) {
+                    confirmsResearchNoteDeletion = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.plain)
+                .disabled(researchNoteModel.note == nil || researchNoteModel.isSaving)
+                .help("Delete research note")
+                .accessibilityLabel("Delete research note")
+            }
+
+            Divider()
+
+            if researchNoteModel.isLoading || (researchNoteModel.isSaving && researchNoteModel.note == nil) {
+                ProgressView(researchNoteModel.isLoading ? "Loading note…" : "Creating note…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let note = researchNoteModel.note {
+                TextEditor(text: $researchNoteModel.markdown)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .overlay(alignment: .topLeading) {
+                        if note.markdown.isEmpty && researchNoteModel.markdown.isEmpty {
+                            Text("Write a note about this image…")
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onChange(of: researchNoteModel.markdown) { _ in
+                        researchNoteModel.saveDraft()
+                    }
+            } else if let errorMessage = researchNoteModel.errorMessage {
+                Text(errorMessage)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                Text("The note could not be opened.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+
+            if let errorMessage = researchNoteModel.errorMessage,
+               researchNoteModel.note != nil {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private var researchNoteButtonTitle: String {
+        if researchNoteModel.note == nil {
+            "Add research note"
+        } else {
+            showsResearchNote ? "Hide research note" : "Show research note"
+        }
+    }
+
+    private func toggleResearchNote() {
+        guard request?.researchID != nil else { return }
+        if researchNoteModel.note != nil {
+            showsResearchNote.toggle()
+            return
+        }
+        showsResearchNote = true
+        Task {
+            await researchNoteModel.createNote()
         }
     }
 

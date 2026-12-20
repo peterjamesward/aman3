@@ -61,6 +61,7 @@ struct MainAppWindow: View {
                     shouldRestoreOrphans: shouldRestoreOrphans,
                     navigationHistory: navigationHistory
                 )
+                .environment(\.researchWorkspaceID, workspace.id)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
                         TextField("Research window name", text: $draftWorkspaceName)
@@ -250,6 +251,8 @@ struct MainAppWindow: View {
         if let questions = UserDefaults.standard.stringArray(forKey: recentQuestionsKey) {
             UserDefaults.standard.set(questions, forKey: "recentSemanticQuestions.\(destinationKey)")
         }
+
+        try OCRIndexStore().copyResearchNotes(from: sourceID, to: destinationID)
     }
 
     private func presentError(_ title: String, error: Error) {

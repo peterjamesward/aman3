@@ -334,7 +334,12 @@ struct AppShellView: View {
                 .accessibilityHidden(imagePageID != nil)
                 .overlay {
                     if let imagePageID {
-                        ImageViewerWindow(pageID: .constant(imagePageID), showsWindowTitle: false)
+                        ImageViewerWindow(
+                            request: .constant(
+                                ImageViewerRequest(pageID: imagePageID, researchID: workspace.id)
+                            ),
+                            showsWindowTitle: false
+                        )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color(nsColor: .windowBackgroundColor))
                     }

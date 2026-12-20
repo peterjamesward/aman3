@@ -131,6 +131,7 @@ struct PageDetailView: View {
     @StateObject private var imageModel = PhotoAssetImageModel()
     @Environment(\.navigateToImagePage) private var navigateToImagePage
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.researchWorkspaceID) private var researchWorkspaceID
     @State private var selectedTab: PageDetailTab = .image
     private let selectedTabBinding: Binding<PageDetailTab>?
     @State private var zoomScale: CGFloat = 1
@@ -524,7 +525,10 @@ struct PageDetailView: View {
         case .inPlace:
             navigateToImagePage(page)
         case .newWindow:
-            openWindow(id: ImageViewerWindow.windowID, value: page.id)
+            openWindow(
+                id: ImageViewerWindow.windowID,
+                value: ImageViewerRequest(pageID: page.id, researchID: researchWorkspaceID)
+            )
         }
     }
 

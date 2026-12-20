@@ -991,6 +991,98 @@ final class OCRIndexStore {
         }
     }
 
+    func researchNote(
+        workspaceID: UUID,
+        forPhotoIdentifier photoID: String
+    ) throws -> ResearchNote? {
+        let statement = try prepare("""
+            SELECT workspace_id, photo_id, markdown, created_at, updated_at
+            FROM research_notes
+            WHERE workspace_id = ? AND photo_id = ?
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(workspaceID.uuidString.lowercased(), to: statement, at: 1)
+        bind(photoID, to: statement, at: 2)
+        let result = sqlite3_step(statement)
+        if result == SQLITE_DONE { return nil }
+        guard result == SQLITE_ROW else { throw databaseError() }
+        return try readResearchNote(statement)
+    }
+
+    func researchNotes(workspaceID: UUID) throws -> [ResearchNote] {
+        let statement = try prepare("""
+            SELECT workspace_id, photo_id, markdown, created_at, updated_at
+            FROM research_notes
+            WHERE workspace_id = ?
+            ORDER BY created_at, photo_id
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(workspaceID.uuidString.lowercased(), to: statement, at: 1)
+
+        var notes: [ResearchNote] = []
+        while true {
+            let result = sqlite3_step(statement)
+            if result == SQLITE_DONE { return notes }
+            guard result == SQLITE_ROW else { throw databaseError() }
+            notes.append(try readResearchNote(statement))
+        }
+    }
+
+    func saveResearchNote(_ note: ResearchNote) throws {
+        try transaction {
+            let statement = try prepare("""
+                INSERT INTO research_notes (
+                    workspace_id, photo_id, markdown, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(workspace_id, photo_id) DO UPDATE SET
+                    markdown = excluded.markdown,
+                    updated_at = excluded.updated_at
+                """)
+            defer { sqlite3_finalize(statement) }
+            bind(note.workspaceID.uuidString.lowercased(), to: statement, at: 1)
+            bind(note.photoID, to: statement, at: 2)
+            bind(note.markdown, to: statement, at: 3)
+            sqlite3_bind_double(statement, 4, note.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(statement, 5, note.updatedAt.timeIntervalSince1970)
+            try stepDone(statement)
+        }
+    }
+
+    func deleteResearchNote(workspaceID: UUID, forPhotoIdentifier photoID: String) throws {
+        let statement = try prepare("""
+            DELETE FROM research_notes
+            WHERE workspace_id = ? AND photo_id = ?
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(workspaceID.uuidString.lowercased(), to: statement, at: 1)
+        bind(photoID, to: statement, at: 2)
+        try stepDone(statement)
+    }
+
+    func copyResearchNotes(from sourceWorkspaceID: UUID, to destinationWorkspaceID: UUID) throws {
+        try transaction {
+            let statement = try prepare("""
+                INSERT INTO research_notes (
+                    workspace_id, photo_id, markdown, created_at, updated_at
+                )
+                SELECT ?, photo_id, markdown, created_at, updated_at
+                FROM research_notes
+                WHERE workspace_id = ?
+                """)
+            defer { sqlite3_finalize(statement) }
+            bind(destinationWorkspaceID.uuidString.lowercased(), to: statement, at: 1)
+            bind(sourceWorkspaceID.uuidString.lowercased(), to: statement, at: 2)
+            try stepDone(statement)
+        }
+    }
+
+    func deleteResearchNotes(workspaceID: UUID) throws {
+        let statement = try prepare("DELETE FROM research_notes WHERE workspace_id = ?")
+        defer { sqlite3_finalize(statement) }
+        bind(workspaceID.uuidString.lowercased(), to: statement, at: 1)
+        try stepDone(statement)
+    }
+
     func matchingPhotos(_ query: String, termMode: SearchTermMode = .all) throws -> [OCRSearchDocument] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }
@@ -1100,6 +1192,14 @@ final class OCRIndexStore {
                 photo_id TEXT PRIMARY KEY NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
                 content_hash TEXT NOT NULL,
                 model_version TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS research_notes (
+                workspace_id TEXT NOT NULL,
+                photo_id TEXT NOT NULL,
+                markdown TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                PRIMARY KEY(workspace_id, photo_id)
             );
             CREATE TABLE IF NOT EXISTS semantic_chunks (
                 photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
@@ -1474,6 +1574,19 @@ final class OCRIndexStore {
         }
     }
 
+    private func readResearchNote(_ statement: OpaquePointer) throws -> ResearchNote {
+        guard let workspaceID = UUID(uuidString: columnText(statement, 0)) else {
+            throw OCRIndexError.invalidResearchNote
+        }
+        return ResearchNote(
+            workspaceID: workspaceID,
+            photoID: columnText(statement, 1),
+            markdown: columnText(statement, 2),
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)),
+            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4))
+        )
+    }
+
     private func readDocument(_ statement: OpaquePointer, startingAt offset: Int32) throws -> OCRSearchDocument {
         let hierarchy: [String] = try decode(columnText(statement, offset + 3))
         let hierarchyIdentifiers: [String] = try decode(columnText(statement, offset + 4))
@@ -1627,6 +1740,7 @@ private enum OCRIndexError: LocalizedError {
     case database(String)
     case encoding
     case invalidHierarchy
+    case invalidResearchNote
     case photoNotFound
 
     var errorDescription: String? {
@@ -1637,6 +1751,8 @@ private enum OCRIndexError: LocalizedError {
             "An OCR record could not be encoded for storage."
         case .invalidHierarchy:
             "The Photos folder and album hierarchy is incomplete."
+        case .invalidResearchNote:
+            "A research note could not be read because its research window ID is invalid."
         case .photoNotFound:
             "The image note could not be saved because the image is no longer indexed."
         }

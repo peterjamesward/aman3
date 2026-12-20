@@ -129,6 +129,91 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertTrue(try migratedStore.matchingPhotos("blue bicycle").isEmpty)
     }
 
+    func testResearchNotesAreScopedToWorkspaceAndPersistAcrossCopies() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-research-notes-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let firstPage = makeDocument(asset: "asset-research-1", position: 0, text: "First page.")
+        let secondPage = makeDocument(asset: "asset-research-2", position: 1, text: "Second page.")
+        try store.upsert(firstPage)
+        try store.upsert(secondPage)
+
+        let workspaceID = UUID()
+        let otherWorkspaceID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let originalNote = ResearchNote(
+            workspaceID: workspaceID,
+            photoID: firstPage.id,
+            markdown: "## Key detail\n\nA note for this research.",
+            createdAt: createdAt,
+            updatedAt: createdAt
+        )
+        try store.saveResearchNote(originalNote)
+        try store.saveResearchNote(
+            ResearchNote(
+                workspaceID: otherWorkspaceID,
+                photoID: firstPage.id,
+                markdown: "A different research note.",
+                createdAt: createdAt,
+                updatedAt: createdAt
+            )
+        )
+
+        let updatedNote = ResearchNote(
+            workspaceID: workspaceID,
+            photoID: firstPage.id,
+            markdown: "Updated markdown.",
+            createdAt: createdAt,
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_100)
+        )
+        try store.saveResearchNote(updatedNote)
+
+        let reopenedStore = try OCRIndexStore(databaseURL: databaseURL)
+        XCTAssertEqual(
+            try reopenedStore.researchNote(
+                workspaceID: workspaceID,
+                forPhotoIdentifier: firstPage.id
+            ),
+            updatedNote
+        )
+        XCTAssertNil(
+            try reopenedStore.researchNote(
+                workspaceID: workspaceID,
+                forPhotoIdentifier: secondPage.id
+            )
+        )
+        XCTAssertEqual(
+            try reopenedStore.researchNotes(workspaceID: workspaceID),
+            [updatedNote]
+        )
+        XCTAssertEqual(
+            try reopenedStore.researchNote(
+                workspaceID: otherWorkspaceID,
+                forPhotoIdentifier: firstPage.id
+            )?.markdown,
+            "A different research note."
+        )
+
+        let copyID = UUID()
+        try reopenedStore.copyResearchNotes(from: workspaceID, to: copyID)
+        XCTAssertEqual(
+            try reopenedStore.researchNotes(workspaceID: copyID).map(\.markdown),
+            ["Updated markdown."]
+        )
+        try reopenedStore.deleteAllIndexedData()
+        XCTAssertEqual(
+            try reopenedStore.researchNote(
+                workspaceID: workspaceID,
+                forPhotoIdentifier: firstPage.id
+            ),
+            updatedNote
+        )
+        try reopenedStore.deleteResearchNotes(workspaceID: copyID)
+        XCTAssertTrue(try reopenedStore.researchNotes(workspaceID: copyID).isEmpty)
+        XCTAssertEqual(try reopenedStore.researchNotes(workspaceID: workspaceID), [updatedNote])
+    }
+
     func testDeleteAllIndexedDataClearsPhotosAndSearchIndex() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")

@@ -116,6 +116,7 @@ struct PagePickerGrid: View {
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.navigateToImagePage) private var navigateToImagePage
+    @Environment(\.researchWorkspaceID) private var researchWorkspaceID
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
 
@@ -189,7 +190,10 @@ struct PagePickerGrid: View {
         case .inPlace:
             navigateToImagePage(page)
         case .newWindow:
-            openWindow(id: ImageViewerWindow.windowID, value: page.id)
+            openWindow(
+                id: ImageViewerWindow.windowID,
+                value: ImageViewerRequest(pageID: page.id, researchID: researchWorkspaceID)
+            )
         }
     }
 }

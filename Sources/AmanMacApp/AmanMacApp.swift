@@ -56,8 +56,8 @@ struct AmanMacApp: App {
         }
         .defaultSize(width: 640, height: 480)
 
-        WindowGroup(id: ImageViewerWindow.windowID, for: String.self) { $pageID in
-            ImageViewerWindow(pageID: $pageID)
+        WindowGroup(id: ImageViewerWindow.windowID, for: ImageViewerRequest.self) { $request in
+            ImageViewerWindow(request: $request)
                 .frame(minWidth: 720, minHeight: 520)
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
         }

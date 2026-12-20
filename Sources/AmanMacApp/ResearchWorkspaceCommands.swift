@@ -89,14 +89,22 @@ struct ResearchWorkspaceCommands: Commands {
 
         do {
             try store.delete(workspace.id)
-            let workspaceID = workspace.id.uuidString
-            ContentCardParkStore().clear(windowID: workspaceID)
-            OpenContentCardStore().clear(windowID: workspaceID)
-            UserDefaults.standard.removeObject(forKey: "recentSemanticQuestions.\(workspaceID)")
-            ResearchWorkspaceSceneStore().removeAssociations(for: workspace.id)
         } catch {
             presentError("Could not delete the research window", error: error)
+            return
         }
+
+        do {
+            try OCRIndexStore().deleteResearchNotes(workspaceID: workspace.id)
+        } catch {
+            presentError("The research window was deleted, but its notes could not be removed", error: error)
+        }
+
+        let workspaceID = workspace.id.uuidString
+        ContentCardParkStore().clear(windowID: workspaceID)
+        OpenContentCardStore().clear(windowID: workspaceID)
+        UserDefaults.standard.removeObject(forKey: "recentSemanticQuestions.\(workspaceID)")
+        ResearchWorkspaceSceneStore().removeAssociations(for: workspace.id)
     }
 
     private func presentError(_ title: String, error: Error) {
