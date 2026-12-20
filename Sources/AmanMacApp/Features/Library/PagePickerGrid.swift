@@ -112,8 +112,12 @@ struct PagePickerGrid: View {
     let detailLevel: PagePickerDetailLevel
     let citedPageIDs: Set<String>
     let onOpenCitedPage: ((OCRSearchDocument) -> Void)?
-    let onOpenPage: ((OCRSearchDocument) -> Void)?
     let onSelect: (OCRSearchDocument) -> Void
+
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.navigateToImagePage) private var navigateToImagePage
+    @AppStorage(ImageDoubleClickBehavior.storageKey)
+    private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
 
     init(
         pages: [OCRSearchDocument],
@@ -121,7 +125,6 @@ struct PagePickerGrid: View {
         detailLevel: PagePickerDetailLevel,
         citedPageIDs: Set<String> = [],
         onOpenCitedPage: ((OCRSearchDocument) -> Void)? = nil,
-        onOpenPage: ((OCRSearchDocument) -> Void)? = nil,
         onSelect: @escaping (OCRSearchDocument) -> Void
     ) {
         self.pages = pages
@@ -129,7 +132,6 @@ struct PagePickerGrid: View {
         self.detailLevel = detailLevel
         self.citedPageIDs = citedPageIDs
         self.onOpenCitedPage = onOpenCitedPage
-        self.onOpenPage = onOpenPage
         self.onSelect = onSelect
     }
 
@@ -154,7 +156,7 @@ struct PagePickerGrid: View {
                         .buttonStyle(.plain)
                         .simultaneousGesture(
                             TapGesture(count: 2).onEnded {
-                                onOpenPage?(page)
+                                openPage(page)
                             }
                         )
                         .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
@@ -179,6 +181,15 @@ struct PagePickerGrid: View {
                 }
             }
             .padding(12)
+        }
+    }
+
+    private func openPage(_ page: OCRSearchDocument) {
+        switch ImageDoubleClickBehavior(rawValue: imageDoubleClickBehavior) ?? .newWindow {
+        case .inPlace:
+            navigateToImagePage(page)
+        case .newWindow:
+            openWindow(id: ImageViewerWindow.windowID, value: page.id)
         }
     }
 }

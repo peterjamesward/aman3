@@ -34,9 +34,30 @@ final class AppNavigationHistoryTests: XCTestCase {
         XCTAssertEqual(history.request?.destination, overview)
     }
 
-    private func destination(_ section: AppSection) -> AppNavigationHistory.Destination {
+    @MainActor
+    func testImageViewCanNavigateBackToItsPreviousDestination() {
+        let history = AppNavigationHistory()
+        let browse = destination(.browse)
+        let image = destination(.browse, imagePageID: "page-1")
+
+        history.record(browse)
+        history.record(image)
+        history.goBack()
+
+        XCTAssertEqual(history.request?.destination, browse)
+        history.finishApplyingNavigation()
+
+        history.goForward()
+        XCTAssertEqual(history.request?.destination, image)
+    }
+
+    private func destination(
+        _ section: AppSection,
+        imagePageID: String? = nil
+    ) -> AppNavigationHistory.Destination {
         AppNavigationHistory.Destination(
             section: section,
+            imagePageID: imagePageID,
             contentCard: nil,
             browseSearchQuery: "",
             searchQuery: "",

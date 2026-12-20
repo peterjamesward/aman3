@@ -449,6 +449,10 @@ private struct NavigateToBrowsePageActionKey: EnvironmentKey {
     static let defaultValue: (OCRSearchDocument) -> Void = { _ in }
 }
 
+private struct NavigateToImagePageActionKey: EnvironmentKey {
+    static let defaultValue: (OCRSearchDocument) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     var parkContentCard: (ContentCard) -> Void {
         get { self[ParkContentCardActionKey.self] }
@@ -468,5 +472,10 @@ extension EnvironmentValues {
     var navigateToBrowsePage: (OCRSearchDocument) -> Void {
         get { self[NavigateToBrowsePageActionKey.self] }
         set { self[NavigateToBrowsePageActionKey.self] = newValue }
+    }
+
+    var navigateToImagePage: (OCRSearchDocument) -> Void {
+        get { self[NavigateToImagePageActionKey.self] }
+        set { self[NavigateToImagePageActionKey.self] = newValue }
     }
 }

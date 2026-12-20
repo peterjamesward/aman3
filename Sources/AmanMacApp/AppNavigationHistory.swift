@@ -5,6 +5,7 @@ import Foundation
 final class AppNavigationHistory: ObservableObject {
     struct Destination: Equatable {
         let section: AppSection
+        let imagePageID: String?
         let contentCard: ContentCard?
         let browseSearchQuery: String
         let searchQuery: String

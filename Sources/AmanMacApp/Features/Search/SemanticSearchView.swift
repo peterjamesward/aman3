@@ -10,7 +10,6 @@ struct SemanticSearchView: View {
     @StateObject private var answerModel = LibrarySearchModel()
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
-    @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
     @State private var activeQuestion = ""
     @State private var lastOpenedCardRouteID: UUID?
     @State private var restoredCard: ContentCard?
@@ -214,8 +213,7 @@ struct SemanticSearchView: View {
                 PagePickerGrid(
                     pages: sourcePages,
                     selectedPageID: selectedCitationID,
-                    detailLevel: photoPickerDetail,
-                    onOpenPage: navigateToBrowsePage
+                    detailLevel: photoPickerDetail
                 ) { page in
                     selectedCitationID = page.id
                 }

@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+private struct ResearchWindowTitlebar: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitlebarTitleHiderView {
+        TitlebarTitleHiderView()
+    }
+
+    func updateNSView(_ nsView: TitlebarTitleHiderView, context: Context) {
+        nsView.window?.titleVisibility = .hidden
+    }
+}
+
+private final class TitlebarTitleHiderView: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.titleVisibility = .hidden
+    }
+}
+
 struct MainAppWindow: View {
     static let windowGroupID = "main-app-window"
 
@@ -28,11 +45,11 @@ struct MainAppWindow: View {
                     navigationHistory: navigationHistory
                 )
                 .toolbar {
-                    ToolbarItem(placement: .principal) {
+                    ToolbarItem(placement: .navigation) {
                         TextField("Research window name", text: $draftWorkspaceName)
                             .textFieldStyle(.plain)
                             .font(.headline.weight(.bold))
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(.leading)
                             .frame(width: 280)
                             .focused($isWorkspaceNameFocused)
                             .help("Edit the research window name")
@@ -72,6 +89,7 @@ struct MainAppWindow: View {
                     }
                 }
                 .navigationTitle(workspace.name)
+                .background(ResearchWindowTitlebar())
                 .focusedSceneValue(
                     \.researchWorkspaceCommandActions,
                     ResearchWorkspaceCommandActions(workspaceID: workspace.id) {

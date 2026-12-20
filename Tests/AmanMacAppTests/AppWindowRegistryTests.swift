@@ -4,9 +4,7 @@ import XCTest
 final class AppWindowRegistryTests: XCTestCase {
     @MainActor
     func testRestoresSavedWindowIDsAndRemovesClosedWindows() async throws {
-        let suiteName = "AppWindowRegistryTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         defaults.set(["window-a", "window-b"], forKey: "mainAppWindowIDs")
         let registry = AppWindowRegistry(defaults: defaults)
         let restoredWindowOpened = expectation(description: "Open the saved second window")
@@ -29,9 +27,7 @@ final class AppWindowRegistryTests: XCTestCase {
 
     @MainActor
     func testOpeningANewWorkspaceDoesNotClaimASavedWindowID() async throws {
-        let suiteName = "AppWindowRegistryNewWorkspace.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         defaults.set(["saved-window"], forKey: "mainAppWindowIDs")
         let registry = AppWindowRegistry(defaults: defaults)
         let restoreOpened = expectation(description: "Open the saved window")
@@ -49,9 +45,7 @@ final class AppWindowRegistryTests: XCTestCase {
 
     @MainActor
     func testQuitSnapshotIncludesOnlyWindowsStillOpenAtTermination() throws {
-        let suiteName = "AppWindowRegistryQuitSnapshot.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         defaults.set(["window-a", "window-b", "already-closed"], forKey: "mainAppWindowIDs")
         let registry = AppWindowRegistry(defaults: defaults)
 
@@ -66,9 +60,7 @@ final class AppWindowRegistryTests: XCTestCase {
 
     @MainActor
     func testRegistersAnAdditionalOrphanRecoveryWindow() async throws {
-        let suiteName = "AppWindowRegistryOrphans.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         defaults.set(["window-a"], forKey: "mainAppWindowIDs")
         let orphan = ParkedContentCard(card: makeCard())
         defaults.set(
@@ -97,9 +89,7 @@ final class AppWindowRegistryTests: XCTestCase {
 
     @MainActor
     func testReusesPendingOrphanWindowIDAfterInterruptedRecovery() async throws {
-        let suiteName = "AppWindowRegistryInterruptedOrphans.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let orphanWindowID = "orphan-window"
         defaults.set(["window-a", orphanWindowID], forKey: "mainAppWindowIDs")
         defaults.set(orphanWindowID, forKey: "orphanRecoveryWindowID")

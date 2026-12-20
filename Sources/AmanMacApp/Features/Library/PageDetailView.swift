@@ -98,6 +98,7 @@ struct PageDetailView: View {
     let page: OCRSearchDocument
     let searchQuery: String
     var showsPageContext = true
+    var showsPreviewTabs = true
 
     @StateObject private var imageModel = PhotoAssetImageModel()
     @State private var selectedTab: PreviewTab = .image
@@ -131,24 +132,32 @@ struct PageDetailView: View {
                 }
             }
 
-            Divider()
-
-            Picker("Preview", selection: $selectedTab) {
-                ForEach(PreviewTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
+            if showsPageContext || showsPreviewTabs {
+                Divider()
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
+
+            if showsPreviewTabs {
+                Picker("Preview", selection: $selectedTab) {
+                    ForEach(PreviewTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 360)
+            }
 
             Group {
-                switch selectedTab {
-                case .image:
+                if !showsPreviewTabs {
                     imagePreview
-                case .text:
-                    textPreview
-                case .summary:
-                    summaryPreview
+                } else {
+                    switch selectedTab {
+                    case .image:
+                        imagePreview
+                    case .text:
+                        textPreview
+                    case .summary:
+                        summaryPreview
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

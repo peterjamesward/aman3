@@ -54,9 +54,7 @@ final class ResearchWorkspaceTests: XCTestCase {
 
     @MainActor
     func testSceneAssociationAndWorkspaceStateSurviveReload() throws {
-        let suiteName = "ResearchWorkspaceScenes.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ResearchWorkspaceReload.\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }

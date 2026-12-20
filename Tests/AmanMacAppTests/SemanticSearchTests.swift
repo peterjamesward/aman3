@@ -4,9 +4,7 @@ import XCTest
 final class SemanticSearchTests: XCTestCase {
     @MainActor
     func testRecentQuestionsPersistDeduplicateAndKeepNewestTen() {
-        let suiteName = "aman-recent-semantic-questions-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let recentQuestions = RecentSemanticQuestions(defaults: defaults)
 
         for index in 0..<RecentSemanticQuestions.maximumCount {
@@ -25,9 +23,7 @@ final class SemanticSearchTests: XCTestCase {
 
     @MainActor
     func testRecentQuestionsAreIsolatedByWindow() {
-        let suiteName = "aman-recent-semantic-questions-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let firstWindow = RecentSemanticQuestions(defaults: defaults, windowID: "window-1")
         let secondWindow = RecentSemanticQuestions(defaults: defaults, windowID: "window-2")
 

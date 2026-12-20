@@ -3,9 +3,7 @@ import XCTest
 
 final class ContentCardParkStoreTests: XCTestCase {
     func testCardsPersistPerWindow() throws {
-        let suiteName = "ContentCardParkStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let card = makeCard()
         let store = ContentCardParkStore(defaults: defaults)
 
@@ -19,9 +17,7 @@ final class ContentCardParkStoreTests: XCTestCase {
     }
 
     func testLegacySceneCardsMigrateToPersistentStorage() throws {
-        let suiteName = "ContentCardParkStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let card = makeCard()
         let legacyData = try JSONEncoder().encode([card])
         let store = ContentCardParkStore(defaults: defaults)
@@ -34,9 +30,7 @@ final class ContentCardParkStoreTests: XCTestCase {
     }
 
     func testOpenContentCardsPersistPerWindowAndCanBeCleared() throws {
-        let suiteName = "OpenContentCardStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let card = makeCard()
         let store = OpenContentCardStore(defaults: defaults)
 
@@ -51,9 +45,7 @@ final class ContentCardParkStoreTests: XCTestCase {
     }
 
     func testOrphanStoreMergesCardsAndCanBeCleared() throws {
-        let suiteName = "OrphanContentCardStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
         let store = OrphanContentCardStore(defaults: defaults)
         let card = ParkedContentCard(card: makeCard())
 

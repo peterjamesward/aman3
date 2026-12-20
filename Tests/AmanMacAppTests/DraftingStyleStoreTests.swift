@@ -4,9 +4,7 @@ import XCTest
 final class DraftingStyleStoreTests: XCTestCase {
     @MainActor
     func testStylesCanBeAddedEditedDeletedAndPersisted() {
-        let suiteName = UUID().uuidString
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = makeTestUserDefaults()
 
         let store = DraftingStyleStore(defaults: defaults)
         XCTAssertEqual(store.styles, DraftingStyle.samples)

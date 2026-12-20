@@ -15,6 +15,7 @@ struct AppShellView: View {
     @State private var planningFolders: [ResearchPlanFolder]
     @State private var planningBrowseRoute: PlanningBrowseRoute?
     @State private var planningSearchRoute: PlanningSearchRoute?
+    @State private var imagePageID: String?
     @State private var didInitializeNavigationHistory = false
     @State private var isSidebarVisible = true
     @State private var parkedCards: [ParkedContentCard] = []
@@ -329,12 +330,23 @@ struct AppShellView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(imagePageID == nil)
+                .accessibilityHidden(imagePageID != nil)
+                .overlay {
+                    if let imagePageID {
+                        ImageViewerWindow(pageID: .constant(imagePageID), showsWindowTitle: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(nsColor: .windowBackgroundColor))
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, 6)
+            .padding(.bottom, imagePageID == nil ? 6 : 0)
 
-            Divider()
-            summaryStatusFooter
+            if imagePageID == nil {
+                Divider()
+                summaryStatusFooter
+            }
         }
         .environment(\.parkContentCard, parkCard)
         .environment(\.updateOpenContentCard) { section, card in
@@ -343,10 +355,15 @@ struct AppShellView: View {
         }
         .environment(\.navigateToContentCard, navigateToContentCard)
         .environment(\.navigateToBrowsePage, navigateToBrowsePage)
+        .environment(\.navigateToImagePage, navigateToImagePage)
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
         .onChange(of: selection) { selectedSection in
+            let wasShowingImageView = imagePageID != nil
+            if wasShowingImageView {
+                imagePageID = nil
+            }
             if let selectedSection {
                 visitedSections.insert(selectedSection)
                 if let openContentCard, selectedSection != section(for: openContentCard) {
@@ -354,6 +371,11 @@ struct AppShellView: View {
                 }
             }
             saveWorkspaceState()
+            if !wasShowingImageView {
+                recordCurrentNavigation()
+            }
+        }
+        .onChange(of: imagePageID) { _ in
             recordCurrentNavigation()
         }
         .onChange(of: openContentCard) { card in
@@ -425,6 +447,7 @@ struct AppShellView: View {
         navigationHistory.record(
             AppNavigationHistory.Destination(
                 section: currentSection,
+                imagePageID: imagePageID,
                 contentCard: card,
                 browseSearchQuery: card?.origin == .browse ? "" : browseSearchQuery,
                 searchQuery: card?.routeSearchTerm ?? searchQuery,
@@ -439,6 +462,7 @@ struct AppShellView: View {
 
     private func applyNavigation(_ destination: AppNavigationHistory.Destination) {
         selection = destination.section
+        imagePageID = destination.imagePageID
         browseSearchQuery = destination.browseSearchQuery
         searchQuery = destination.searchQuery
         semanticSearchQuery = destination.semanticSearchQuery
@@ -568,6 +592,10 @@ struct AppShellView: View {
 
     private func navigateToBrowsePage(_ page: OCRSearchDocument) {
         navigateToContentCard(.browse(page))
+    }
+
+    private func navigateToImagePage(_ page: OCRSearchDocument) {
+        imagePageID = page.id
     }
 
     private func loadParkedCard(from provider: NSItemProvider) {

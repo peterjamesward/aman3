@@ -3,6 +3,10 @@ import SwiftUI
 struct PhotoListRow: View {
     let page: OCRSearchDocument
     @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
+    @Environment(\.navigateToImagePage) private var navigateToImagePage
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(ImageDoubleClickBehavior.storageKey)
+    private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
     var isCited = false
     var previewSearchQuery = ""
     var contentCard: ContentCard?
@@ -21,6 +25,14 @@ struct PhotoListRow: View {
                 }
             } else {
                 rowContent
+            }
+        }
+        .onTapGesture(count: 2) {
+            switch ImageDoubleClickBehavior(rawValue: imageDoubleClickBehavior) ?? .newWindow {
+            case .inPlace:
+                navigateToImagePage(page)
+            case .newWindow:
+                openWindow(id: ImageViewerWindow.windowID, value: page.id)
             }
         }
         .onDisappear {

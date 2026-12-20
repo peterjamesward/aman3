@@ -4,6 +4,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
     case sidebar
+    case navigation
     case draftingStyles
     case storage
     case languageModels
@@ -17,6 +18,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .appearance: "Appearance"
         case .sidebar: "Sidebar"
+        case .navigation: "Navigation"
         case .draftingStyles: "Drafting styles"
         case .storage: "Storage"
         case .languageModels: "Language models"
@@ -30,6 +32,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "paintbrush"
         case .sidebar: "sidebar.left"
+        case .navigation: "arrow.left.arrow.right"
         case .draftingStyles: "text.alignleft"
         case .storage: "externaldrive"
         case .languageModels: "cpu"
@@ -173,6 +176,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .padding(24)
+        case .navigation:
+            NavigationSettingsView()
         case .draftingStyles:
             DraftingStylesSettingsView()
         case .storage:
