@@ -48,7 +48,7 @@ struct MainAppWindow: View {
                     ToolbarItem(placement: .navigation) {
                         TextField("Research window name", text: $draftWorkspaceName)
                             .textFieldStyle(.plain)
-                            .font(.headline.weight(.bold))
+                            .font(.title2.weight(.semibold))
                             .multilineTextAlignment(.leading)
                             .frame(width: 280)
                             .focused($isWorkspaceNameFocused)

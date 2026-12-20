@@ -20,6 +20,7 @@ struct BrowseView: View {
     @State private var lastOpenedCardRouteID: UUID?
     @State private var lastOpenedFolderRouteID: UUID?
     @State private var didLoadHierarchy = false
+    @State private var previewTab = PageDetailTab.image
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("ollamaSummarizationModel")
@@ -281,7 +282,11 @@ struct BrowseView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .layoutPriority(-1)
                         }
+                        PageDetailTabPicker(selection: $previewTab)
+                            .disabled(model.selectedPhoto == nil)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -292,7 +297,10 @@ struct BrowseView: View {
                         PageDetailView(
                             page: page,
                             searchQuery: model.activeSearchQuery,
-                            showsPageContext: false
+                            showsPageContext: false,
+                            showsPreviewPicker: false,
+                            selectedTab: $previewTab,
+                            opensImageOnDoubleClick: true
                         )
                     } else {
                         emptyMessage("Select an item", detail: "Choose an item to preview it.")

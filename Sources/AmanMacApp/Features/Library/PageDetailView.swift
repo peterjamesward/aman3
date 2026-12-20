@@ -2,6 +2,40 @@ import AppKit
 import Photos
 import SwiftUI
 
+enum PageDetailTab: String, CaseIterable, Identifiable {
+    case image = "Image"
+    case text = "Text"
+    case summary = "Summary"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .image: "photo"
+        case .text: "text.alignleft"
+        case .summary: "doc.text"
+        }
+    }
+}
+
+struct PageDetailTabPicker: View {
+    @Binding var selection: PageDetailTab
+
+    var body: some View {
+        Picker("Preview", selection: $selection) {
+            ForEach(PageDetailTab.allCases) { tab in
+                Image(systemName: tab.symbol)
+                    .accessibilityLabel(tab.rawValue)
+                    .help(tab.rawValue)
+                    .tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 108)
+    }
+}
+
 @MainActor
 private final class PhotoAssetImageModel: ObservableObject {
     @Published private(set) var image: NSImage?
@@ -87,21 +121,18 @@ private final class PhotoAssetImageModel: ObservableObject {
 }
 
 struct PageDetailView: View {
-    private enum PreviewTab: String, CaseIterable, Identifiable {
-        case image = "Image"
-        case text = "Text"
-        case summary = "Summary"
-
-        var id: String { rawValue }
-    }
-
     let page: OCRSearchDocument
     let searchQuery: String
-    var showsPageContext = true
-    var showsPreviewTabs = true
+    let showsPageContext: Bool
+    let showsPreviewTabs: Bool
+    let showsPreviewPicker: Bool
+    let opensImageOnDoubleClick: Bool
 
     @StateObject private var imageModel = PhotoAssetImageModel()
-    @State private var selectedTab: PreviewTab = .image
+    @Environment(\.navigateToImagePage) private var navigateToImagePage
+    @Environment(\.openWindow) private var openWindow
+    @State private var selectedTab: PageDetailTab = .image
+    private let selectedTabBinding: Binding<PageDetailTab>?
     @State private var zoomScale: CGFloat = 1
     @State private var pinchStartScale: CGFloat = 1
     @State private var panOffset: CGSize = .zero
@@ -112,10 +143,35 @@ struct PageDetailView: View {
     @State private var imageNoteSaveError: String?
     @State private var imageNoteSaveGeneration = 0
     @FocusState private var isImageNoteFieldFocused: Bool
+    @AppStorage(ImageDoubleClickBehavior.storageKey)
+    private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     private let maximumZoomScale: CGFloat = 8
+
+    init(
+        page: OCRSearchDocument,
+        searchQuery: String,
+        showsPageContext: Bool = true,
+        showsPreviewTabs: Bool = true,
+        showsPreviewPicker: Bool = true,
+        selectedTab: Binding<PageDetailTab>? = nil,
+        opensImageOnDoubleClick: Bool = false
+    ) {
+        self.page = page
+        self.searchQuery = searchQuery
+        self.showsPageContext = showsPageContext
+        self.showsPreviewTabs = showsPreviewTabs
+        self.showsPreviewPicker = showsPreviewPicker
+        self.opensImageOnDoubleClick = opensImageOnDoubleClick
+        selectedTabBinding = selectedTab
+        _selectedTab = State(initialValue: selectedTab?.wrappedValue ?? .image)
+    }
+
+    private var previewTabSelection: Binding<PageDetailTab> {
+        selectedTabBinding ?? $selectedTab
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -132,13 +188,13 @@ struct PageDetailView: View {
                 }
             }
 
-            if showsPageContext || showsPreviewTabs {
+            if showsPageContext || (showsPreviewTabs && showsPreviewPicker) {
                 Divider()
             }
 
-            if showsPreviewTabs {
-                Picker("Preview", selection: $selectedTab) {
-                    ForEach(PreviewTab.allCases) { tab in
+            if showsPreviewTabs && showsPreviewPicker {
+                Picker("Preview", selection: previewTabSelection) {
+                    ForEach(PageDetailTab.allCases) { tab in
                         Text(tab.rawValue).tag(tab)
                     }
                 }
@@ -150,7 +206,7 @@ struct PageDetailView: View {
                 if !showsPreviewTabs {
                     imagePreview
                 } else {
-                    switch selectedTab {
+                    switch previewTabSelection.wrappedValue {
                     case .image:
                         imagePreview
                     case .text:
@@ -274,6 +330,13 @@ struct PageDetailView: View {
                         }
                     }
                 }
+                .simultaneousGesture(
+                    TapGesture(count: 2)
+                        .onEnded {
+                            guard opensImageOnDoubleClick else { return }
+                            openImageAccordingToPreference()
+                        }
+                )
             } else if imageModel.isLoading {
                 VStack(spacing: 10) {
                     ProgressView(value: imageModel.downloadProgress)
@@ -454,6 +517,15 @@ struct PageDetailView: View {
         pinchStartScale = 1
         panOffset = .zero
         dragStartOffset = .zero
+    }
+
+    private func openImageAccordingToPreference() {
+        switch ImageDoubleClickBehavior(rawValue: imageDoubleClickBehavior) ?? .newWindow {
+        case .inPlace:
+            navigateToImagePage(page)
+        case .newWindow:
+            openWindow(id: ImageViewerWindow.windowID, value: page.id)
+        }
     }
 
     private var textPreview: some View {

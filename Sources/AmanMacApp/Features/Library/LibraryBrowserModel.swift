@@ -8,7 +8,15 @@ final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var albumPrefixFilter = ""
     @Published private(set) var activeSearchQuery = ""
     @Published private(set) var activeSearchTermMode: SearchTermMode = .all
-    @Published var selectedCollectionID: String?
+    @Published var selectedCollectionID: String? {
+        didSet {
+            guard selectedCollectionID != oldValue, selectedCollectionID != nil else { return }
+            pageRouteGeneration += 1
+            if activeSearchQuery.isEmpty {
+                matchingPages = nil
+            }
+        }
+    }
     @Published var selectedPhotoID: String?
     @Published private(set) var albumSummary: String?
     @Published private(set) var isAlbumSummaryLoading = false
@@ -19,6 +27,7 @@ final class LibraryBrowserModel: ObservableObject {
 
     private var searchTask: Task<Void, Never>?
     private var photoLoadGeneration = 0
+    private var pageRouteGeneration = 0
 
     deinit {
         searchTask?.cancel()
@@ -111,6 +120,7 @@ final class LibraryBrowserModel: ObservableObject {
     }
 
     func searchPages(_ query: String, matching termMode: SearchTermMode = .all) {
+        pageRouteGeneration += 1
         searchTask?.cancel()
         let searchText = query.trimmingCharacters(in: .whitespacesAndNewlines)
         activeSearchTermMode = termMode
@@ -173,11 +183,14 @@ final class LibraryBrowserModel: ObservableObject {
     }
 
     func showPage(withID pageID: String) async {
+        pageRouteGeneration += 1
+        let currentGeneration = pageRouteGeneration
         searchTask?.cancel()
         do {
             let page = try await Task.detached(priority: .userInitiated) {
                 try OCRIndexStore().photo(withIdentifier: pageID)
             }.value
+            guard currentGeneration == pageRouteGeneration else { return }
             guard let page else {
                 errorMessage = "The item for this Content Card is no longer available."
                 return
