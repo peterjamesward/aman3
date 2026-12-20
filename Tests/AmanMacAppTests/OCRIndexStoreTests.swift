@@ -67,6 +67,68 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(try store.search("imported text").count, 0)
     }
 
+    func testImageNotesPersistRemainSearchableAndSurviveIndexMigration() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let document = makeDocument(
+            asset: "asset-note",
+            position: 0,
+            text: "A photograph of a garden."
+        )
+        try store.upsert(document)
+        try store.saveImageNote("Blue bicycle beside the old stone wall.", forPhotoIdentifier: document.id)
+
+        XCTAssertEqual(
+            try store.photo(withIdentifier: document.id)?.imageNote,
+            "Blue bicycle beside the old stone wall."
+        )
+        XCTAssertEqual(
+            try store.matchingPhotos("blue bicycle").map(\.id),
+            [document.id]
+        )
+        XCTAssertTrue(
+            try XCTUnwrap(store.search("blue bicycle").first?.snippet)
+                .localizedCaseInsensitiveContains("blue")
+        )
+
+        try store.upsert(makeDocument(
+            asset: "asset-note",
+            position: 0,
+            text: "Updated OCR text."
+        ))
+        XCTAssertEqual(
+            try store.photo(withIdentifier: document.id)?.imageNote,
+            "Blue bicycle beside the old stone wall."
+        )
+
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+        let replaceIndexWithLegacySchema = """
+            DROP TABLE photos_fts;
+            CREATE VIRTUAL TABLE photos_fts
+                USING fts5(photo_id UNINDEXED, ocr_text, archive_text, tokenize='unicode61 remove_diacritics 2');
+            INSERT INTO photos_fts (photo_id, ocr_text, archive_text)
+                SELECT id, ocr_text, '' FROM photos;
+            """
+        XCTAssertEqual(
+            sqlite3_exec(database, replaceIndexWithLegacySchema, nil, nil, nil),
+            SQLITE_OK
+        )
+        if let database {
+            sqlite3_close(database)
+        }
+
+        let migratedStore = try OCRIndexStore(databaseURL: databaseURL)
+        XCTAssertEqual(
+            try migratedStore.matchingPhotos("blue bicycle").map(\.id),
+            [document.id]
+        )
+        try migratedStore.saveImageNote(nil, forPhotoIdentifier: document.id)
+        XCTAssertTrue(try migratedStore.matchingPhotos("blue bicycle").isEmpty)
+    }
+
     func testDeleteAllIndexedDataClearsPhotosAndSearchIndex() throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")

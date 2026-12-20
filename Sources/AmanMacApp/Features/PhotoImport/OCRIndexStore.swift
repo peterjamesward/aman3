@@ -84,6 +84,7 @@ final class OCRIndexStore {
         sqlite3_busy_timeout(database, 5_000)
         try execute("PRAGMA foreign_keys = ON")
         try createSchema()
+        try migrateImageNoteSearchIndexIfNeeded()
         try migrateKnowledgeIdentityIfNeeded()
         try migrateKnowledgeTypeCatalogIfNeeded()
         try migrateKnowledgeCitationTypesIfNeeded()
@@ -977,6 +978,19 @@ final class OCRIndexStore {
         return try readDocuments(statement).first
     }
 
+    func saveImageNote(_ note: String?, forPhotoIdentifier identifier: String) throws {
+        let normalizedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try transaction {
+            let update = try prepare("UPDATE photos SET image_note = ? WHERE id = ?")
+            defer { sqlite3_finalize(update) }
+            bind(normalizedNote, to: update, at: 1)
+            bind(identifier, to: update, at: 2)
+            try stepDone(update)
+            guard sqlite3_changes(database) > 0 else { throw OCRIndexError.photoNotFound }
+            try updateSearchIndex(photoID: identifier)
+        }
+    }
+
     func matchingPhotos(_ query: String, termMode: SearchTermMode = .all) throws -> [OCRSearchDocument] {
         let tokens = Self.searchTokens(query)
         guard !tokens.isEmpty else { return [] }
@@ -1009,7 +1023,7 @@ final class OCRIndexStore {
             : "AND EXISTS (SELECT 1 FROM photo_hierarchy h WHERE h.photo_id = p.id AND h.collection_identifier = ?)"
         let statement = try prepare("""
             SELECT \(Self.documentColumns),
-                   snippet(photos_fts, 1, '', '', ' … ', 18)
+                   snippet(photos_fts, -1, '', '', ' … ', 18)
             FROM photos_fts
             JOIN photos p ON p.id = photos_fts.photo_id
             WHERE photos_fts MATCH ? \(scopeClause)
@@ -1033,7 +1047,7 @@ final class OCRIndexStore {
             let document = try readDocument(statement, startingAt: 0)
             results.append(OCRSearchResult(
                 document: document,
-                snippet: columnText(statement, 16)
+                snippet: columnText(statement, 17)
             ))
         }
         return results
@@ -1044,7 +1058,7 @@ final class OCRIndexStore {
         p.hierarchy_ids_json, p.album_position, p.archive_fields_json,
         p.ocr_text, p.text_blocks_json, p.imported_at, p.creation_date,
         p.summary_title, p.summary_text, p.summary_model, p.summary_prompt_version,
-        p.possible_author
+        p.possible_author, p.image_note
         """
 
     private static func searchTokens(_ query: String) -> [String] {
@@ -1079,6 +1093,7 @@ final class OCRIndexStore {
                 summary_prompt_version INTEGER,
                 knowledge_model TEXT,
                 knowledge_prompt_version INTEGER,
+                image_note TEXT NOT NULL DEFAULT '',
                 UNIQUE(asset_identifier, album_identifier)
             );
             CREATE TABLE IF NOT EXISTS semantic_index_state (
@@ -1107,7 +1122,7 @@ final class OCRIndexStore {
             CREATE INDEX IF NOT EXISTS idx_photos_album_identifier
                 ON photos(album_identifier);
             CREATE VIRTUAL TABLE IF NOT EXISTS photos_fts
-                USING fts5(photo_id UNINDEXED, ocr_text, archive_text, tokenize='unicode61 remove_diacritics 2');
+                USING fts5(photo_id UNINDEXED, ocr_text, archive_text, image_note, tokenize='unicode61 remove_diacritics 2');
             CREATE TABLE IF NOT EXISTS metadata (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -1152,6 +1167,7 @@ final class OCRIndexStore {
         try ensureColumn("summary_prompt_version", declaration: "INTEGER")
         try ensureColumn("knowledge_model", declaration: "TEXT")
         try ensureColumn("knowledge_prompt_version", declaration: "INTEGER")
+        try ensureColumn("image_note", declaration: "TEXT NOT NULL DEFAULT ''")
         try ensureTableColumn(
             "knowledge_citations",
             name: "types",
@@ -1162,6 +1178,27 @@ final class OCRIndexStore {
             name: "observed_types",
             declaration: "TEXT NOT NULL DEFAULT '[]'"
         )
+    }
+
+    private func migrateImageNoteSearchIndexIfNeeded() throws {
+        guard try !tableHasColumn("photos_fts", name: "image_note") else { return }
+        try transaction {
+            try execute("DROP TABLE IF EXISTS photos_fts")
+            try execute("""
+                CREATE VIRTUAL TABLE photos_fts
+                USING fts5(photo_id UNINDEXED, ocr_text, archive_text, image_note, tokenize='unicode61 remove_diacritics 2')
+                """)
+
+            let select = try prepare("SELECT id FROM photos")
+            var photoIDs: [String] = []
+            while sqlite3_step(select) == SQLITE_ROW {
+                photoIDs.append(columnText(select, 0))
+            }
+            sqlite3_finalize(select)
+            for photoID in photoIDs {
+                try updateSearchIndex(photoID: photoID)
+            }
+        }
     }
 
     private func migrateKnowledgeIdentityIfNeeded() throws {
@@ -1374,6 +1411,15 @@ final class OCRIndexStore {
         try execute("ALTER TABLE photos ADD COLUMN \(name) \(declaration)")
     }
 
+    private func tableHasColumn(_ table: String, name: String) throws -> Bool {
+        let statement = try prepare("PRAGMA table_info(\(table))")
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if columnText(statement, 1) == name { return true }
+        }
+        return false
+    }
+
     private func ensureTableColumn(_ table: String, name: String, declaration: String) throws {
         let statement = try prepare("PRAGMA table_info(\(table))")
         defer { sqlite3_finalize(statement) }
@@ -1390,7 +1436,7 @@ final class OCRIndexStore {
         try stepDone(delete)
 
         let select = try prepare("""
-            SELECT ocr_text, archive_fields_json
+            SELECT ocr_text, archive_fields_json, image_note
             FROM photos
             WHERE id = ?
             """)
@@ -1399,20 +1445,22 @@ final class OCRIndexStore {
         guard sqlite3_step(select) == SQLITE_ROW else { return }
         let text = columnText(select, 0)
         let fields: ArchiveAlbumFields = try decode(columnText(select, 1))
+        let note = columnText(select, 2)
 
         let archiveText = [fields.code, fields.series, fields.piece, fields.item]
             .compactMap { $0 }
             .joined(separator: " ")
-        guard !text.isEmpty || !archiveText.isEmpty else { return }
+        guard !text.isEmpty || !archiveText.isEmpty || !note.isEmpty else { return }
 
         let insert = try prepare("""
-            INSERT INTO photos_fts (photo_id, ocr_text, archive_text)
-            VALUES (?, ?, ?)
+            INSERT INTO photos_fts (photo_id, ocr_text, archive_text, image_note)
+            VALUES (?, ?, ?, ?)
             """)
         defer { sqlite3_finalize(insert) }
         bind(photoID, to: insert, at: 1)
         bind(text, to: insert, at: 2)
         bind(archiveText, to: insert, at: 3)
+        bind(note, to: insert, at: 4)
         try stepDone(insert)
     }
 
@@ -1447,7 +1495,8 @@ final class OCRIndexStore {
             summaryModel: optionalColumnText(statement, offset + 13),
             summaryPromptVersion: sqlite3_column_type(statement, offset + 14) == SQLITE_NULL
                 ? nil
-                : Int(sqlite3_column_int64(statement, offset + 14))
+                : Int(sqlite3_column_int64(statement, offset + 14)),
+            imageNote: optionalColumnText(statement, offset + 16)
         )
     }
 
@@ -1578,6 +1627,7 @@ private enum OCRIndexError: LocalizedError {
     case database(String)
     case encoding
     case invalidHierarchy
+    case photoNotFound
 
     var errorDescription: String? {
         switch self {
@@ -1587,6 +1637,8 @@ private enum OCRIndexError: LocalizedError {
             "An OCR record could not be encoded for storage."
         case .invalidHierarchy:
             "The Photos folder and album hierarchy is incomplete."
+        case .photoNotFound:
+            "The image note could not be saved because the image is no longer indexed."
         }
     }
 }

@@ -105,6 +105,12 @@ struct PageDetailView: View {
     @State private var pinchStartScale: CGFloat = 1
     @State private var panOffset: CGSize = .zero
     @State private var dragStartOffset: CGSize = .zero
+    @State private var imageNote = ""
+    @State private var imageNoteDraft = ""
+    @State private var isImageNoteEditorExpanded = false
+    @State private var imageNoteSaveError: String?
+    @State private var imageNoteSaveGeneration = 0
+    @FocusState private var isImageNoteFieldFocused: Bool
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
@@ -148,7 +154,10 @@ struct PageDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(20)
-        .task(id: page.sourceAssetIdentifier) {
+        .task(id: page.id) {
+            imageNote = page.imageNote ?? ""
+            imageNoteDraft = imageNote
+            isImageNoteEditorExpanded = false
             await imageModel.load(assetIdentifier: page.sourceAssetIdentifier)
         }
         .onChange(of: page.sourceAssetIdentifier) { _ in
@@ -235,6 +244,27 @@ struct PageDetailView: View {
                     zoomControls
                         .padding(12)
                 }
+                .overlay(alignment: .bottomLeading) {
+                    imageNoteOverlay
+                        .padding(12)
+                }
+                .contextMenu {
+                    Button {
+                        beginEditingImageNote()
+                    } label: {
+                        Label(
+                            imageNote.isEmpty ? "Add note…" : "Edit note…",
+                            systemImage: "note.text"
+                        )
+                    }
+                    if !imageNote.isEmpty {
+                        Button(role: .destructive) {
+                            deleteImageNote()
+                        } label: {
+                            Label("Delete note", systemImage: "trash")
+                        }
+                    }
+                }
             } else if imageModel.isLoading {
                 VStack(spacing: 10) {
                     ProgressView(value: imageModel.downloadProgress)
@@ -250,6 +280,123 @@ struct PageDetailView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var imageNoteOverlay: some View {
+        if isImageNoteEditorExpanded {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Label("Image note", systemImage: "note.text")
+                        .font(.caption.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Button {
+                        deleteImageNote()
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete note")
+                    .accessibilityLabel("Delete note")
+
+                    Button {
+                        collapseImageNoteEditor()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Collapse note")
+                    .accessibilityLabel("Collapse note")
+                }
+
+                HStack(spacing: 8) {
+                    TextField("Add a note…", text: $imageNoteDraft)
+                        .submitLabel(.done)
+                        .textFieldStyle(.plain)
+                        .focused($isImageNoteFieldFocused)
+                        .onSubmit(saveImageNote)
+                    Button(action: saveImageNote) {
+                        Image(systemName: "checkmark")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Save note")
+                    .accessibilityLabel("Save note")
+                }
+
+                if let imageNoteSaveError {
+                    Text(imageNoteSaveError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: 360, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        } else if !imageNote.isEmpty {
+            Button {
+                beginEditingImageNote()
+            } label: {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "note.text")
+                    Text(imageNote)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .font(.caption)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(.plain)
+            .help("Click to expand and edit image note")
+            .accessibilityLabel("Image note: \(imageNote). Click to expand.")
+        }
+    }
+
+    private func beginEditingImageNote() {
+        imageNoteDraft = imageNote
+        imageNoteSaveError = nil
+        isImageNoteEditorExpanded = true
+        isImageNoteFieldFocused = true
+    }
+
+    private func collapseImageNoteEditor() {
+        imageNoteDraft = imageNote
+        imageNoteSaveError = nil
+        isImageNoteEditorExpanded = false
+        isImageNoteFieldFocused = false
+    }
+
+    private func saveImageNote() {
+        let note = imageNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        persistImageNote(note.isEmpty ? nil : note)
+    }
+
+    private func deleteImageNote() {
+        persistImageNote(nil)
+    }
+
+    private func persistImageNote(_ note: String?) {
+        imageNoteSaveGeneration += 1
+        let generation = imageNoteSaveGeneration
+        let pageID = page.id
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try OCRIndexStore().saveImageNote(note, forPhotoIdentifier: pageID)
+                }.value
+                guard generation == imageNoteSaveGeneration else { return }
+                imageNote = note ?? ""
+                imageNoteDraft = imageNote
+                imageNoteSaveError = nil
+                isImageNoteEditorExpanded = false
+                isImageNoteFieldFocused = false
+            } catch {
+                guard generation == imageNoteSaveGeneration else { return }
+                imageNoteSaveError = error.localizedDescription
             }
         }
     }
