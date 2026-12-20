@@ -37,54 +37,50 @@ struct ImageViewerWindow: View {
     var body: some View {
         if showsWindowTitle {
             viewerContent
-                .navigationTitle(windowTitle)
+                .navigationTitle(toolbarTitle)
         } else {
             viewerContent
         }
     }
 
     private var viewerContent: some View {
-        Group {
-            if let page = model.page {
-                VStack(spacing: 0) {
-                    HStack(spacing: 12) {
-                        Text(page.hierarchy.joined(separator: " › "))
-                            .lineLimit(1)
-                        Spacer(minLength: 12)
-                        Text(page.imageName)
-                            .lineLimit(1)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
+        VStack(spacing: 0) {
+            HStack {
+                Text(toolbarTitle)
+                    .font(.headline.weight(.bold))
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
 
-                    Divider()
+            Divider()
 
+            Group {
+                if let page = model.page {
                     PageDetailView(
                         page: page,
                         searchQuery: "",
                         showsPageContext: false,
                         showsPreviewTabs: false
                     )
-                }
-            } else if let errorMessage = model.errorMessage {
-                VStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.secondary)
-                    Text("Could not open image")
-                        .font(.headline)
-                    Text(errorMessage)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ProgressView("Loading image…")
+                } else if let errorMessage = model.errorMessage {
+                    VStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.secondary)
+                        Text("Could not open image")
+                            .font(.headline)
+                        Text(errorMessage)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView("Loading image…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .task(id: pageID) {
@@ -93,7 +89,7 @@ struct ImageViewerWindow: View {
         }
     }
 
-    private var windowTitle: String {
+    private var toolbarTitle: String {
         guard let page = model.page else { return "Image" }
         let folderName = page.hierarchy.last ?? "Unfiled"
         let imageTitle = page.summaryTitle ?? page.imageName

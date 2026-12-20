@@ -274,7 +274,7 @@ struct BrowseView: View {
 
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Item Preview")
+                        Text(model.selectedPhoto?.summaryTitle ?? "Item Preview")
                             .font(.headline)
                         Spacer()
                         if let page = model.selectedPhoto {
