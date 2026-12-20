@@ -217,7 +217,7 @@ private struct PagePickerTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PagePickerThumbnail(page: page, targetSize: detailLevel.thumbnailSize)
+            PhotoAssetThumbnail(page: page, targetSize: detailLevel.thumbnailSize)
             Text(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
                 .font(.caption)
                 .lineLimit(1)
@@ -246,11 +246,20 @@ private struct PagePickerTile: View {
     }
 }
 
-private struct PagePickerThumbnail: View {
-    let page: OCRSearchDocument
+struct PhotoAssetThumbnail: View {
+    let assetIdentifier: String
     let targetSize: CGFloat
 
-    @StateObject private var model = PagePickerThumbnailModel()
+    @StateObject private var model = PhotoAssetThumbnailModel()
+
+    init(assetIdentifier: String, targetSize: CGFloat) {
+        self.assetIdentifier = assetIdentifier
+        self.targetSize = targetSize
+    }
+
+    init(page: OCRSearchDocument, targetSize: CGFloat) {
+        self.init(assetIdentifier: page.sourceAssetIdentifier, targetSize: targetSize)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -281,8 +290,8 @@ private struct PagePickerThumbnail: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .task(id: "\(page.sourceAssetIdentifier)-\(Int(targetSize))") {
-            model.load(assetIdentifier: page.sourceAssetIdentifier, targetSize: targetSize)
+        .task(id: "\(assetIdentifier)-\(Int(targetSize))") {
+            model.load(assetIdentifier: assetIdentifier, targetSize: targetSize)
         }
         .onDisappear {
             model.cancel()
@@ -291,7 +300,7 @@ private struct PagePickerThumbnail: View {
 }
 
 @MainActor
-private final class PagePickerThumbnailModel: ObservableObject {
+private final class PhotoAssetThumbnailModel: ObservableObject {
     @Published private(set) var image: NSImage?
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?

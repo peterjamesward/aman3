@@ -365,7 +365,7 @@ struct ContentCardRoute: Identifiable {
 }
 
 struct ContentCardView<Content: View>: View {
-    @Environment(\.parkContentCard) private var parkContentCard
+    @Environment(\.saveContentCard) private var saveContentCard
     @Environment(\.navigateToContentCard) private var navigateToContentCard
 
     let card: ContentCard
@@ -397,13 +397,13 @@ struct ContentCardView<Content: View>: View {
                         .foregroundStyle(Color.accentColor)
                     Spacer()
                     Button {
-                        parkContentCard(card)
+                        saveContentCard(card)
                     } label: {
-                        Label("Park", systemImage: "tray.and.arrow.down")
+                        Label("Save", systemImage: "tray.and.arrow.down")
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("Add this card to Card Park")
+                    .help("Save this content card")
                     Label("Drag", systemImage: "hand.draw")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -466,7 +466,7 @@ struct ContentCardView<Content: View>: View {
     }
 }
 
-private struct ParkContentCardActionKey: EnvironmentKey {
+private struct SaveContentCardActionKey: EnvironmentKey {
     static let defaultValue: (ContentCard) -> Void = { _ in }
 }
 
@@ -487,9 +487,9 @@ private struct NavigateToImagePageActionKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var parkContentCard: (ContentCard) -> Void {
-        get { self[ParkContentCardActionKey.self] }
-        set { self[ParkContentCardActionKey.self] = newValue }
+    var saveContentCard: (ContentCard) -> Void {
+        get { self[SaveContentCardActionKey.self] }
+        set { self[SaveContentCardActionKey.self] = newValue }
     }
 
     var updateOpenContentCard: (AppSection, ContentCard?) -> Void {

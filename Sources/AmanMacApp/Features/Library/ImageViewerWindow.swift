@@ -3,6 +3,26 @@ import SwiftUI
 struct ImageViewerRequest: Codable, Hashable, Sendable {
     let pageID: String
     let researchID: UUID?
+    let opensResearchNote: Bool
+
+    init(pageID: String, researchID: UUID?, opensResearchNote: Bool = false) {
+        self.pageID = pageID
+        self.researchID = researchID
+        self.opensResearchNote = opensResearchNote
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case pageID
+        case researchID
+        case opensResearchNote
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        pageID = try container.decode(String.self, forKey: .pageID)
+        researchID = try container.decodeIfPresent(UUID.self, forKey: .researchID)
+        opensResearchNote = try container.decodeIfPresent(Bool.self, forKey: .opensResearchNote) ?? false
+    }
 }
 
 @MainActor
@@ -89,6 +109,7 @@ struct ImageViewerWindow: View {
         }
         .task(id: request) {
             guard let request else { return }
+            showsResearchNote = request.opensResearchNote
             async let pageTask: Void = model.loadPage(withID: request.pageID)
             async let noteTask: Void = researchNoteModel.load(
                 workspaceID: request.researchID,
@@ -104,8 +125,8 @@ struct ImageViewerWindow: View {
                 )
             }
         }
-        .onChange(of: request) { _ in
-            showsResearchNote = false
+        .onChange(of: request) { request in
+            showsResearchNote = request?.opensResearchNote ?? false
         }
         .confirmationDialog(
             "Delete this research note?",

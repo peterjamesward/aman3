@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AppShellView: View {
     let windowID: String
@@ -17,19 +16,19 @@ struct AppShellView: View {
     @State private var planningBrowseRoute: PlanningBrowseRoute?
     @State private var planningSearchRoute: PlanningSearchRoute?
     @State private var imagePageID: String?
+    @State private var imagePageOpensResearchNote = false
     @State private var didInitializeNavigationHistory = false
     @State private var isSidebarVisible = true
-    @State private var parkedCards: [ParkedContentCard] = []
+    @State private var savedContentCards: [ParkedContentCard] = []
     @State private var openContentCard: ContentCard?
-    @State private var didRestoreParkedCards = false
-    @State private var cardParkStorageError: String?
+    @State private var didRestoreSavedContentCards = false
+    @State private var savedContentCardsStorageError: String?
     @State private var orphanStorageError: String?
     @State private var openContentCardStorageError: String?
     @State private var workspaceStorageError: String?
-    @State private var isCardParkTargeted = false
     @State private var cardToOpen: ContentCardRoute?
-    @SceneStorage("parkedContentCards") private var legacyParkedCardsData = Data()
-    private let cardParkStore = ContentCardParkStore()
+    @SceneStorage("parkedContentCards") private var legacySavedContentCardsData = Data()
+    private let savedContentCardStore = ContentCardParkStore()
     private let openContentCardStore = OpenContentCardStore()
     @State private var browseSearchQuery: String
     @State private var browseSearchRequestID = 0
@@ -83,116 +82,38 @@ struct AppShellView: View {
         VStack(spacing: 0) {
             HSplitView {
                 if isSidebarVisible {
-                    VSplitView {
-                        VStack(spacing: 0) {
-                            HStack {
-                                Text("Views")
-                                    .font(.headline)
-                                Spacer()
-                                Button {
-                                    isAlphabetical.toggle()
-                                } label: {
-                                    Image(systemName: "arrow.up.arrow.down")
-                                }
-                                .buttonStyle(.plain)
-                                .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Views")
+                                .font(.headline)
+                            Spacer()
+                            Button {
+                                isAlphabetical.toggle()
+                            } label: {
+                                Image(systemName: "arrow.up.arrow.down")
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-
-                            Divider()
-
-                            List(selection: $selection) {
-                                Section("Workspace") {
-                                    ForEach(orderedSections) { section in
-                                        Label(section.title, systemImage: section.symbol)
-                                            .tag(section as AppSection?)
-                                            .appListRow(isSelected: selection == section)
-                                            .contentShape(Rectangle())
-                                            .onTapGesture {
-                                                selection = section
-                                            }
-                                    }
-                                }
-                            }
-                            .appListSurface()
+                            .buttonStyle(.plain)
+                            .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
                         }
-                        .frame(minHeight: 200, maxHeight: .infinity)
-                        .background(Color(nsColor: .windowBackgroundColor))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
 
-                        VStack(spacing: 0) {
-                            HStack {
-                                Image(systemName: "parkingsign.circle.fill")
-                                    .foregroundStyle(.secondary)
-                                Text("Card Park")
-                                    .font(.headline)
-                                Spacer()
-                                Text(parkedCards.count.formatted())
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
+                        Divider()
 
-                            Divider()
-
-                            ScrollView {
-                                if let cardParkStorageError {
-                                    Label(cardParkStorageError, systemImage: "exclamationmark.triangle")
-                                        .font(.caption)
-                                        .foregroundStyle(.red)
-                                        .padding(10)
-                                }
-                                if let openContentCardStorageError {
-                                    Label(openContentCardStorageError, systemImage: "exclamationmark.triangle")
-                                        .font(.caption)
-                                        .foregroundStyle(.red)
-                                        .padding(10)
-                                }
-                                if let orphanStorageError {
-                                    Label(orphanStorageError, systemImage: "exclamationmark.triangle")
-                                        .font(.caption)
-                                        .foregroundStyle(.red)
-                                        .padding(10)
-                                }
-                                if parkedCards.isEmpty {
-                                    VStack(spacing: 8) {
-                                        Image(systemName: "rectangle.stack.badge.plus")
-                                            .font(.title2)
-                                            .foregroundStyle(.secondary)
-                                        Text("Drop content cards here")
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.center)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 120)
-                                    .padding(12)
-                                } else {
-                                    LazyVStack(alignment: .leading, spacing: 8) {
-                                        ForEach(parkedCards) { parkedCard in
-                                            CardParkRow(card: parkedCard.card) {
-                                                parkedCards.removeAll { $0.id == parkedCard.id }
-                                                saveParkedCards()
-                                            } onOpen: {
-                                                openParkedCard(parkedCard.card)
-                                            }
+                        List(selection: $selection) {
+                            Section("Workspace") {
+                                ForEach(orderedSections) { section in
+                                    Label(section.title, systemImage: section.symbol)
+                                        .tag(section as AppSection?)
+                                        .appListRow(isSelected: selection == section)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            selection = section
                                         }
-                                    }
-                                    .padding(10)
                                 }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .onDrop(of: [UTType.json], isTargeted: $isCardParkTargeted) { providers in
-                                let cardProviders = providers.filter {
-                                    $0.hasItemConformingToTypeIdentifier(UTType.json.identifier)
-                                }
-                                guard !cardProviders.isEmpty else { return false }
-                                cardProviders.forEach(loadParkedCard(from:))
-                                return true
                             }
                         }
-                        .frame(minHeight: 180, maxHeight: .infinity)
+                        .appListSurface()
                     }
                     .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
                     .background(Color(nsColor: .windowBackgroundColor))
@@ -328,9 +249,11 @@ struct AppShellView: View {
                                 compactLayout: isCompactLayout,
                                 isVisible: selection == .product,
                                 toggleCompactLayout: { isCompactLayout.toggle() },
-                                sourceContentCards: parkedCards.map(\.card),
-                                consumeContentCard: removeParkedCard,
-                                returnContentCard: parkCard
+                                sourceContentCards: savedContentCards.map(\.card),
+                                sourceContentCardsErrors: sourceContentCardsErrors,
+                                consumeContentCard: removeSavedContentCard,
+                                returnContentCard: saveContentCard,
+                                openResearchNote: navigateToResearchNote
                             )
                                 .opacity(selection == .product ? 1 : 0)
                                 .allowsHitTesting(selection == .product)
@@ -346,7 +269,11 @@ struct AppShellView: View {
                     if let imagePageID {
                         ImageViewerWindow(
                             request: .constant(
-                                ImageViewerRequest(pageID: imagePageID, researchID: workspace.id)
+                                ImageViewerRequest(
+                                    pageID: imagePageID,
+                                    researchID: workspace.id,
+                                    opensResearchNote: imagePageOpensResearchNote
+                                )
                             ),
                             showsWindowTitle: false
                         )
@@ -363,7 +290,7 @@ struct AppShellView: View {
                 summaryStatusFooter
             }
         }
-        .environment(\.parkContentCard, parkCard)
+        .environment(\.saveContentCard, saveContentCard)
         .environment(\.updateOpenContentCard) { section, card in
             guard selection == section else { return }
             openContentCard = card
@@ -390,7 +317,10 @@ struct AppShellView: View {
                 recordCurrentNavigation()
             }
         }
-        .onChange(of: imagePageID) { _ in
+        .onChange(of: imagePageID) { pageID in
+            if pageID == nil {
+                imagePageOpensResearchNote = false
+            }
             recordCurrentNavigation()
         }
         .onChange(of: openContentCard) { card in
@@ -446,7 +376,7 @@ struct AppShellView: View {
             resumeSummaryQueue(forceRestart: true)
         }
         .task {
-            restoreParkedCards()
+            restoreSavedContentCards()
             restoreOrphanCards()
             restoreOpenContentCard()
             didInitializeNavigationHistory = true
@@ -480,6 +410,7 @@ struct AppShellView: View {
 
     private func applyNavigation(_ destination: AppNavigationHistory.Destination) {
         selection = destination.section
+        imagePageOpensResearchNote = false
         imagePageID = destination.imagePageID
         browseSearchQuery = destination.browseSearchQuery
         searchQuery = destination.searchQuery
@@ -511,26 +442,26 @@ struct AppShellView: View {
         }
     }
 
-    private func restoreParkedCards() {
-        guard !didRestoreParkedCards else { return }
-        didRestoreParkedCards = true
+    private func restoreSavedContentCards() {
+        guard !didRestoreSavedContentCards else { return }
+        didRestoreSavedContentCards = true
 
         do {
-            parkedCards = try cardParkStore.load(
+            savedContentCards = try savedContentCardStore.load(
                 windowID: windowID,
-                legacyData: legacyParkedCardsData
+                legacyData: legacySavedContentCardsData
             )
         } catch {
-            cardParkStorageError = "Could not restore Card Park: \(error.localizedDescription)"
+            savedContentCardsStorageError = "Could not load saved Content Cards: \(error.localizedDescription)"
         }
     }
 
-    private func saveParkedCards() {
+    private func saveSavedContentCards() {
         do {
-            try cardParkStore.save(parkedCards, windowID: windowID)
-            cardParkStorageError = nil
+            try savedContentCardStore.save(savedContentCards, windowID: windowID)
+            savedContentCardsStorageError = nil
         } catch {
-            cardParkStorageError = "Could not save Card Park: \(error.localizedDescription)"
+            savedContentCardsStorageError = "Could not save Content Cards: \(error.localizedDescription)"
         }
     }
 
@@ -540,17 +471,17 @@ struct AppShellView: View {
         do {
             let orphanedCards = try orphanStore.load()
             guard !orphanedCards.isEmpty else { return }
-            var restoredCards = parkedCards
+            var restoredCards = savedContentCards
             for card in orphanedCards where !restoredCards.contains(where: { $0.contentHash == card.contentHash }) {
                 restoredCards.append(card)
             }
-            try cardParkStore.save(restoredCards, windowID: windowID)
-            parkedCards = restoredCards
+            try savedContentCardStore.save(restoredCards, windowID: windowID)
+            savedContentCards = restoredCards
             orphanStore.clear()
             AppWindowRegistry.shared.finishOrphanRecovery(windowID: windowID)
             orphanStorageError = nil
         } catch {
-            orphanStorageError = "Could not restore orphaned cards: \(error.localizedDescription)"
+            orphanStorageError = "Could not restore saved Content Cards: \(error.localizedDescription)"
         }
     }
 
@@ -586,21 +517,17 @@ struct AppShellView: View {
         }
     }
 
-    private func removeParkedCard(_ card: ContentCard) {
-        let previousCount = parkedCards.count
-        parkedCards.removeAll { $0.contentHash == card.deduplicationHash }
-        guard parkedCards.count != previousCount else { return }
-        saveParkedCards()
+    private func removeSavedContentCard(_ card: ContentCard) {
+        let previousCount = savedContentCards.count
+        savedContentCards.removeAll { $0.contentHash == card.deduplicationHash }
+        guard savedContentCards.count != previousCount else { return }
+        saveSavedContentCards()
     }
 
-    private func parkCard(_ card: ContentCard) {
-        guard !parkedCards.contains(where: { $0.contentHash == card.deduplicationHash }) else { return }
-        parkedCards.append(ParkedContentCard(card: card))
-        saveParkedCards()
-    }
-
-    private func openParkedCard(_ card: ContentCard) {
-        navigateToContentCard(card)
+    private func saveContentCard(_ card: ContentCard) {
+        guard !savedContentCards.contains(where: { $0.contentHash == card.deduplicationHash }) else { return }
+        savedContentCards.append(ParkedContentCard(card: card))
+        saveSavedContentCards()
     }
 
     private func navigateToContentCard(_ card: ContentCard) {
@@ -621,25 +548,21 @@ struct AppShellView: View {
     }
 
     private func navigateToImagePage(_ page: OCRSearchDocument) {
+        imagePageOpensResearchNote = false
         imagePageID = page.id
     }
 
-    private func loadParkedCard(from provider: NSItemProvider) {
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.json.identifier) { data, error in
-            DispatchQueue.main.async {
-                guard let data else {
-                    cardParkStorageError = "Could not read dropped card: \(error?.localizedDescription ?? "No card data was provided.")"
-                    return
-                }
+    private func navigateToResearchNote(_ note: ResearchNote) {
+        imagePageOpensResearchNote = true
+        imagePageID = note.photoID
+    }
 
-                do {
-                    let card = try JSONDecoder().decode(ContentCard.self, from: data)
-                    parkCard(card)
-                } catch {
-                    cardParkStorageError = "Could not read dropped card: \(error.localizedDescription)"
-                }
-            }
-        }
+    private var sourceContentCardsErrors: [String] {
+        [
+            savedContentCardsStorageError,
+            orphanStorageError,
+            openContentCardStorageError
+        ].compactMap { $0 }
     }
 
     private var summaryStatusFooter: some View {
@@ -891,120 +814,5 @@ private struct SearchTermPicker: View {
 
     private var widestTitle: String {
         SearchTermMode.allCases.map(\.title).max { $0.count < $1.count } ?? ""
-    }
-}
-
-private struct CardParkRow: View {
-    let card: ContentCard
-    let onRemove: () -> Void
-    let onOpen: () -> Void
-
-    private var contextTitle: String {
-        card.context.isEmpty ? card.title : card.context
-    }
-
-    private var contentFragment: String {
-        let fragment = card.displayContent.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if !fragment.isEmpty {
-            return String(fragment.prefix(110))
-        }
-        if card.pastedImagePNGData != nil {
-            return "Pasted image"
-        }
-        return card.imageName.map { "Image: \($0)" } ?? "No text preview"
-    }
-
-    private var originSymbol: String {
-        switch card.origin {
-        case .browse: "photo"
-        case .seek: "magnifyingglass"
-        case .ask: "text.bubble"
-        case .semanticSearch: "sparkles"
-        case .knowledgeBase: "books.vertical"
-        case .researchNote: "note.text"
-        case .paste: "doc.on.clipboard"
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Label(card.origin.title, systemImage: originSymbol)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Button(action: onRemove) {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Remove from Card Park")
-                .accessibilityLabel("Remove \(card.title) from Card Park")
-            }
-
-            if card.origin == .knowledgeBase || card.origin == .ask || card.origin == .browse {
-                Text(card.title)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !card.context.isEmpty, card.context != card.title {
-                    Text(card.context)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(card.origin == .knowledgeBase ? 1 : 2)
-                }
-            } else {
-                Text(contextTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !card.context.isEmpty, card.context != card.title {
-                    Text(card.title)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Text(contentFragment)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(9)
-        .background(
-            Color.accentColor.opacity(0.035),
-            in: RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius)
-                .strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1)
-        }
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.white)
-                .frame(width: 2)
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white)
-                .frame(height: 2)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.white)
-                .frame(height: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardCornerRadius))
-        .draggable(card)
-        .onTapGesture(count: 2, perform: onOpen)
-        .help("Double-click to open or drag this card from Card Park")
     }
 }

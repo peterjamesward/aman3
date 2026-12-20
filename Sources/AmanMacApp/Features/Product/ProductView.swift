@@ -14,6 +14,7 @@ private final class ProductEditorModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var researchNotes: [ResearchNote] = []
     @Published private(set) var researchNoteTitles: [String: String] = [:]
+    @Published private(set) var researchNoteAssetIdentifiers: [String: String] = [:]
     @Published private(set) var isLoadingResearchNotes = false
     @Published private(set) var researchNotesError: String?
     @Published private(set) var suggestingAbstractIDs = Set<UUID>()
@@ -97,7 +98,13 @@ private final class ProductEditorModel: ObservableObject {
     }
 
     func researchNoteTitle(_ note: ResearchNote) -> String {
-        researchNoteTitles[note.id] ?? "Image unavailable — \(note.photoID)"
+        researchNoteTitles[note.id]
+            ?? note.citation.map { "\($0.albumTitle ?? "Unfiled") — \($0.title)" }
+            ?? "Image unavailable — \(note.photoID)"
+    }
+
+    func researchNoteAssetIdentifier(_ note: ResearchNote) -> String? {
+        researchNoteAssetIdentifiers[note.id] ?? note.citation?.sourceAssetIdentifier
     }
 
     func refreshResearchNotes(workspaceID: UUID?) async {
@@ -106,6 +113,7 @@ private final class ProductEditorModel: ObservableObject {
         guard let workspaceID else {
             researchNotes = []
             researchNoteTitles = [:]
+            researchNoteAssetIdentifiers = [:]
             researchNotesError = "Research notes are unavailable outside a research window."
             isLoadingResearchNotes = false
             return
@@ -117,17 +125,28 @@ private final class ProductEditorModel: ObservableObject {
                 let store = try OCRIndexStore()
                 let notes = try store.researchNotes(workspaceID: workspaceID)
                 var titles: [String: String] = [:]
+                var assetIdentifiers: [String: String] = [:]
                 for note in notes {
-                    guard let photo = try store.photo(withIdentifier: note.photoID) else { continue }
+                    if let citation = note.citation, !citation.sourceAssetIdentifier.isEmpty {
+                        assetIdentifiers[note.id] = citation.sourceAssetIdentifier
+                    }
+                    guard let photo = try store.photo(withIdentifier: note.photoID) else {
+                        if let citation = note.citation {
+                            titles[note.id] = "\(citation.albumTitle ?? "Unfiled") — \(citation.title)"
+                        }
+                        continue
+                    }
                     let folderTitle = photo.hierarchy.last ?? "Unfiled"
                     let imageTitle = photo.summaryTitle ?? photo.imageName
                     titles[note.id] = "\(folderTitle) — \(imageTitle)"
+                    assetIdentifiers[note.id] = photo.sourceAssetIdentifier
                 }
-                return (notes, titles)
+                return (notes, titles, assetIdentifiers)
             }.value
             guard generation == researchNotesLoadGeneration, !Task.isCancelled else { return }
             researchNotes = result.0.sorted { $0.updatedAt > $1.updatedAt }
             researchNoteTitles = result.1
+            researchNoteAssetIdentifiers = result.2
             researchNotesError = nil
         } catch {
             guard generation == researchNotesLoadGeneration, !Task.isCancelled else { return }
@@ -596,6 +615,16 @@ private struct ProductSourceDragItem: Codable, Sendable, Transferable {
 }
 
 struct ProductView: View {
+    private enum ContentCardsLayout: Hashable {
+        case list
+        case grid
+    }
+
+    private enum ResearchNotesLayout: Hashable {
+        case list
+        case grid
+    }
+
     private enum RightPane: String, CaseIterable, Identifiable {
         case preview
         case researchNotes
@@ -627,10 +656,14 @@ struct ProductView: View {
 
     @StateObject private var model = ProductEditorModel()
     @Environment(\.researchWorkspaceID) private var researchWorkspaceID
+    @Environment(\.navigateToContentCard) private var navigateToContentCard
     @State private var isOpenSheetPresented = false
     @State private var isDiscardConfirmationPresented = false
     @State private var pendingAction: PendingAction?
+    @State private var pendingContentCardDeletion: ContentCard?
     @State private var selectedRightPane = RightPane.preview
+    @State private var contentCardsLayout = ContentCardsLayout.list
+    @State private var researchNotesLayout = ResearchNotesLayout.list
     @State private var collapsedChapterIDs = Set<UUID>()
     @State private var collapsedSectionIDs = Set<UUID>()
     @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
@@ -644,23 +677,29 @@ struct ProductView: View {
     private let isVisible: Bool
     private let toggleCompactLayout: () -> Void
     private let sourceContentCards: [ContentCard]
+    private let sourceContentCardsErrors: [String]
     private let consumeContentCard: (ContentCard) -> Void
     private let returnContentCard: (ContentCard) -> Void
+    private let openResearchNote: (ResearchNote) -> Void
 
     init(
         compactLayout: Bool = false,
         isVisible: Bool,
         toggleCompactLayout: @escaping () -> Void,
         sourceContentCards: [ContentCard],
+        sourceContentCardsErrors: [String] = [],
         consumeContentCard: @escaping (ContentCard) -> Void,
-        returnContentCard: @escaping (ContentCard) -> Void
+        returnContentCard: @escaping (ContentCard) -> Void,
+        openResearchNote: @escaping (ResearchNote) -> Void
     ) {
         self.compactLayout = compactLayout
         self.isVisible = isVisible
         self.toggleCompactLayout = toggleCompactLayout
         self.sourceContentCards = sourceContentCards
+        self.sourceContentCardsErrors = sourceContentCardsErrors
         self.consumeContentCard = consumeContentCard
         self.returnContentCard = returnContentCard
+        self.openResearchNote = openResearchNote
     }
 
     var body: some View {
@@ -1095,7 +1134,30 @@ struct ProductView: View {
 
     private var researchNotesPane: some View {
         VStack(spacing: 0) {
-            sourceListHeader(title: "Research Notes", count: availableResearchNotes.count)
+            HStack {
+                Text("Research Notes")
+                    .font(.headline)
+                Spacer()
+                Text(availableResearchNotes.count.formatted())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Picker("Research Notes display", selection: $researchNotesLayout) {
+                    Image(systemName: "list.bullet")
+                        .help("List view")
+                        .tag(ResearchNotesLayout.list)
+                    Image(systemName: "square.grid.2x2")
+                        .help("Grid view")
+                        .tag(ResearchNotesLayout.grid)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityLabel("Research Notes display")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, compactLayout ? 6 : 10)
             Divider()
 
             if model.isLoadingResearchNotes {
@@ -1114,12 +1176,31 @@ struct ProductView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(availableResearchNotes) { note in
-                            researchNoteRow(note)
+                    switch researchNotesLayout {
+                    case .list:
+                        LazyVStack(alignment: .leading, spacing: compactLayout ? 6 : 10) {
+                            ForEach(availableResearchNotes) { note in
+                                researchNoteRow(note)
+                            }
                         }
+                        .padding(compactLayout ? 8 : 14)
+                    case .grid:
+                        LazyVGrid(
+                            columns: [
+                                GridItem(
+                                    .adaptive(minimum: compactLayout ? 160 : 210),
+                                    spacing: compactLayout ? 8 : 12
+                                )
+                            ],
+                            alignment: .leading,
+                            spacing: compactLayout ? 8 : 12
+                        ) {
+                            ForEach(availableResearchNotes) { note in
+                                researchNoteRow(note)
+                            }
+                        }
+                        .padding(compactLayout ? 8 : 14)
                     }
-                    .padding(14)
                 }
             }
         }
@@ -1130,48 +1211,144 @@ struct ProductView: View {
 
     private var contentCardsPane: some View {
         VStack(spacing: 0) {
-            sourceListHeader(title: "Content Cards", count: availableContentCards.count)
+            HStack {
+                Text("Content Cards")
+                    .font(.headline)
+                Spacer()
+                Text(availableContentCards.count.formatted())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Picker("Content Cards display", selection: $contentCardsLayout) {
+                    Image(systemName: "list.bullet")
+                        .help("List view")
+                        .tag(ContentCardsLayout.list)
+                    Image(systemName: "square.grid.2x2")
+                        .help("Grid view")
+                        .tag(ContentCardsLayout.grid)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityLabel("Content Cards display")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, compactLayout ? 6 : 10)
             Divider()
 
+            if !sourceContentCardsErrors.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(sourceContentCardsErrors, id: \.self) { error in
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(compactLayout ? 8 : 12)
+            }
+
             if availableContentCards.isEmpty {
-                Text("No available content cards. Drag cards here to return them.")
+                Text("No saved Content Cards. Save cards from other views or drag them here to return them.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(availableContentCards) { card in
-                            contentCardRow(card)
+                    switch contentCardsLayout {
+                    case .list:
+                        LazyVStack(alignment: .leading, spacing: compactLayout ? 6 : 10) {
+                            ForEach(availableContentCards) { card in
+                                contentCardRow(card)
+                            }
                         }
+                        .padding(compactLayout ? 8 : 14)
+                    case .grid:
+                        LazyVGrid(
+                            columns: [
+                                GridItem(
+                                    .adaptive(minimum: compactLayout ? 150 : 190),
+                                    spacing: compactLayout ? 8 : 12
+                                )
+                            ],
+                            alignment: .leading,
+                            spacing: compactLayout ? 8 : 12
+                        ) {
+                            ForEach(availableContentCards) { card in
+                                contentCardRow(card)
+                            }
+                        }
+                        .padding(compactLayout ? 8 : 14)
                     }
-                    .padding(14)
                 }
             }
         }
         .dropDestination(for: String.self) { values, _ in
             returnToSourceList(values, source: .contentCards)
         }
-    }
-
-    private func sourceListHeader(title: String, count: Int) -> some View {
-        HStack {
-            Text(title)
-                .font(.headline)
-            Spacer()
-            Text(count.formatted())
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+        .confirmationDialog(
+            "Delete saved Content Card?",
+            isPresented: Binding(
+                get: { pendingContentCardDeletion != nil },
+                set: { if !$0 { pendingContentCardDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let pendingContentCardDeletion {
+                    consumeContentCard(pendingContentCardDeletion)
+                }
+                pendingContentCardDeletion = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingContentCardDeletion = nil
+            }
+        } message: {
+            Text(
+                pendingContentCardDeletion.map {
+                    "'\($0.title)' will be removed from Saved Content Cards."
+                } ?? "This removes the card from Saved Content Cards."
+            )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, compactLayout ? 6 : 10)
     }
 
     private func researchNoteRow(_ note: ResearchNote) -> some View {
         let card = ContentCard.researchNote(note)
-        return VStack(alignment: .leading, spacing: compactLayout ? 3 : 5) {
+        let assetIdentifier = model.researchNoteAssetIdentifier(note)
+        return Group {
+            if researchNotesLayout == .list {
+                HStack(alignment: .top, spacing: compactLayout ? 8 : 12) {
+                    researchNoteThumbnail(assetIdentifier: assetIdentifier, size: compactLayout ? 48 : 64)
+                    researchNoteSummary(note)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: compactLayout ? 6 : 9) {
+                    HStack {
+                        researchNoteThumbnail(assetIdentifier: assetIdentifier, size: compactLayout ? 54 : 68)
+                        Spacer(minLength: 0)
+                    }
+                    researchNoteSummary(note)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compactLayout ? 8 : 10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(.quaternary, lineWidth: 1)
+        }
+        .draggable(ProductSourceDragItem(card: card, source: .researchNotes))
+        .onTapGesture(count: 2) {
+            openResearchNote(note)
+        }
+        .help("Double-click to open the image and note, or drag into Product Structure")
+    }
+
+    private func researchNoteSummary(_ note: ResearchNote) -> some View {
+        VStack(alignment: .leading, spacing: compactLayout ? 3 : 5) {
             Text(model.researchNoteTitle(note))
                 .font(.headline)
                 .lineLimit(2)
@@ -1185,44 +1362,66 @@ struct ProductView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(compactLayout ? 8 : 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(.quaternary, lineWidth: 1)
+    }
+
+    @ViewBuilder
+    private func researchNoteThumbnail(assetIdentifier: String?, size: CGFloat) -> some View {
+        if let assetIdentifier, !assetIdentifier.isEmpty {
+            PhotoAssetThumbnail(assetIdentifier: assetIdentifier, targetSize: max(160, size * 2))
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "photo")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: size, height: size)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
         }
-        .draggable(ProductSourceDragItem(card: card, source: .researchNotes))
-        .help("Drag this note into Product Structure")
     }
 
     private func contentCardRow(_ card: ContentCard) -> some View {
         let preview = card.displayContent.isEmpty
             ? (card.pastedImagePNGData == nil ? "No text preview" : "Pasted image")
             : card.displayContent
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(card.title)
-                .font(.headline)
-                .lineLimit(2)
+        return VStack(alignment: .leading, spacing: compactLayout ? 3 : 6) {
+            HStack(alignment: .top, spacing: 6) {
+                Text(card.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    pendingContentCardDeletion = card
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Delete saved Content Card")
+                .accessibilityLabel("Delete \(card.title)")
+            }
             if !card.context.isEmpty {
                 Text(card.context)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(compactLayout ? 1 : 2)
             }
             Text(preview)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(4)
+                .lineLimit(compactLayout ? 3 : 5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(compactLayout ? 8 : 11)
         .background(.background, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(.quaternary, lineWidth: 1)
         }
         .draggable(ProductSourceDragItem(card: card, source: .contentCards))
-        .help("Drag this content card into Product Structure")
+        .onTapGesture(count: 2) {
+            navigateToContentCard(card)
+        }
+        .help("Double-click to open the source, or drag into Product Structure")
     }
 
     private func chapterTitleBinding(_ id: UUID) -> Binding<String> {
