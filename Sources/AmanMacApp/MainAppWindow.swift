@@ -2,19 +2,36 @@ import AppKit
 import SwiftUI
 
 private struct ResearchWindowTitlebar: NSViewRepresentable {
+    let title: String
+
     func makeNSView(context: Context) -> TitlebarTitleHiderView {
-        TitlebarTitleHiderView()
+        let view = TitlebarTitleHiderView()
+        view.update(title: title)
+        return view
     }
 
     func updateNSView(_ nsView: TitlebarTitleHiderView, context: Context) {
-        nsView.window?.titleVisibility = .hidden
+        nsView.update(title: title)
     }
 }
 
 private final class TitlebarTitleHiderView: NSView {
+    private var title = ""
+
+    func update(title: String) {
+        self.title = title
+        updateWindow()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.titleVisibility = .hidden
+        updateWindow()
+    }
+
+    private func updateWindow() {
+        guard let window else { return }
+        window.title = title
+        window.titleVisibility = .hidden
     }
 }
 
@@ -88,8 +105,7 @@ struct MainAppWindow: View {
                         .help("Show or hide the views list")
                     }
                 }
-                .navigationTitle(workspace.name)
-                .background(ResearchWindowTitlebar())
+                .background(ResearchWindowTitlebar(title: workspace.name))
                 .focusedSceneValue(
                     \.researchWorkspaceCommandActions,
                     ResearchWorkspaceCommandActions(workspaceID: workspace.id) {
