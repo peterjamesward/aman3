@@ -12,6 +12,8 @@ Requires Xcode or the Swift toolchain on macOS 13 or later.
 
 The script builds and launches `.build/AmanMacApp.app` as a native macOS app bundle. `swift run AmanMacApp` compiles and runs the SwiftPM executable directly; it does not package or launch it through macOS Launch Services.
 
+The app script uses a temporary clean Release build and removes its scratch directory when it exits. To remove duplicate numbered Debug/Release symlinks created by Xcode's SwiftPM integration, run `./scripts/clean-build-links.sh`; canonical build links and cached products are preserved.
+
 You can also open `Package.swift` in Xcode to build and run the app from the IDE.
 
 ## Structure

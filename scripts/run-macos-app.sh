@@ -2,12 +2,24 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="$ROOT_DIR/.build/run-macos-app-scratch"
-if [[ "$BUILD_DIR" != "$ROOT_DIR/.build/run-macos-app-scratch" ]]; then
+TEMP_ROOT="${TMPDIR:-/tmp}"
+TEMP_ROOT="${TEMP_ROOT%/}"
+if [[ -z "$TEMP_ROOT" ]]; then
+    TEMP_ROOT="/tmp"
+fi
+
+BUILD_DIR="$(mktemp -d "$TEMP_ROOT/aman3-release-build.XXXXXX")"
+cleanup() {
+    case "$BUILD_DIR" in
+        "$TEMP_ROOT"/aman3-release-build.*) rm -rf "$BUILD_DIR" ;;
+    esac
+}
+trap cleanup EXIT
+if [[ "$BUILD_DIR" != "$TEMP_ROOT"/aman3-release-build.* ]]; then
     echo "Unexpected scratch build path: $BUILD_DIR" >&2
     exit 1
 fi
-rm -rf "$BUILD_DIR"
+
 swift build --package-path "$ROOT_DIR" --scratch-path "$BUILD_DIR" -c release \
     --disable-index-store
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" --scratch-path "$BUILD_DIR" -c release --show-bin-path)"
