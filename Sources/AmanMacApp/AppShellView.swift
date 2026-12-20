@@ -10,6 +10,7 @@ struct AppShellView: View {
     @ObservedObject var navigationHistory: AppNavigationHistory
 
     @EnvironmentObject private var workspaceStore: ResearchWorkspaceStore
+    @EnvironmentObject private var researchNotesCatalog: ResearchNotesCatalog
     @State private var selection: AppSection?
     @State private var visitedSections: Set<AppSection>
     @State private var planningFolders: [ResearchPlanFolder]
@@ -443,6 +444,9 @@ struct AppShellView: View {
             recordCurrentNavigation()
             await checkOllamaAtLaunch()
         }
+        .task(id: workspace.id) {
+            await researchNotesCatalog.load(workspaceID: workspace.id)
+        }
     }
 
     private func recordCurrentNavigation() {
@@ -639,6 +643,11 @@ struct AppShellView: View {
                 Label("Workspace not saved", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .help(workspaceStorageError)
+            }
+            if let error = researchNotesCatalog.loadError(for: workspace.id) {
+                Label("Research notes unavailable", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .help(error)
             }
         }
         .font(.caption)

@@ -7,11 +7,13 @@ struct AmanMacApp: App {
     @AppStorage("appearance") private var appearance = AppearancePreference.system.rawValue
     @AppStorage(MarkdownOutputPreferences.zoomKey) private var outputTextZoom = 1.0
     @StateObject private var workspaceStore = ResearchWorkspaceStore()
+    @StateObject private var researchNotesCatalog = ResearchNotesCatalog()
 
     var body: some Scene {
         WindowGroup(id: MainAppWindow.windowGroupID, for: UUID.self) { $workspaceID in
             MainAppWindow(workspaceID: $workspaceID)
                 .environmentObject(workspaceStore)
+                .environmentObject(researchNotesCatalog)
                 .frame(minWidth: 850, minHeight: 560)
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
         }
@@ -58,6 +60,7 @@ struct AmanMacApp: App {
 
         WindowGroup(id: ImageViewerWindow.windowID, for: ImageViewerRequest.self) { $request in
             ImageViewerWindow(request: $request)
+                .environmentObject(researchNotesCatalog)
                 .frame(minWidth: 720, minHeight: 520)
                 .preferredColorScheme(AppearancePreference(rawValue: appearance)?.colorScheme)
         }

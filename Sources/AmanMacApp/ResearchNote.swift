@@ -25,6 +25,60 @@ extension EnvironmentValues {
 }
 
 @MainActor
+final class ResearchNotesCatalog: ObservableObject {
+    @Published private var photoIDsByWorkspace: [UUID: Set<String>] = [:]
+    @Published private var loadErrors: [UUID: String] = [:]
+
+    private var mutationVersions: [UUID: Int] = [:]
+
+    func hasNote(photoID: String, in workspaceID: UUID) -> Bool {
+        photoIDsByWorkspace[workspaceID]?.contains(photoID) == true
+    }
+
+    func loadError(for workspaceID: UUID) -> String? {
+        loadErrors[workspaceID]
+    }
+
+    func load(workspaceID: UUID) async {
+        let version = mutationVersions[workspaceID, default: 0]
+        do {
+            let notes = try await Task.detached(priority: .userInitiated) {
+                try OCRIndexStore().researchNotes(workspaceID: workspaceID)
+            }.value
+            guard mutationVersions[workspaceID, default: 0] == version else { return }
+            photoIDsByWorkspace[workspaceID] = Set(notes.map(\.photoID))
+            loadErrors.removeValue(forKey: workspaceID)
+        } catch {
+            guard mutationVersions[workspaceID, default: 0] == version else { return }
+            loadErrors[workspaceID] = error.localizedDescription
+        }
+    }
+
+    func setHasNote(_ hasNote: Bool, photoID: String, in workspaceID: UUID) {
+        mutationVersions[workspaceID, default: 0] += 1
+        var photoIDs = photoIDsByWorkspace[workspaceID, default: []]
+        if hasNote {
+            photoIDs.insert(photoID)
+        } else {
+            photoIDs.remove(photoID)
+        }
+        photoIDsByWorkspace[workspaceID] = photoIDs
+    }
+}
+
+struct ResearchNoteBadge: View {
+    var body: some View {
+        Image(systemName: "note.text")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.yellow)
+            .frame(width: 26, height: 26)
+            .background(Color.black.opacity(0.55), in: Circle())
+            .accessibilityLabel("Research note")
+            .help("Has a research note in this research window")
+    }
+}
+
+@MainActor
 final class ResearchNoteEditorModel: ObservableObject {
     @Published private(set) var note: ResearchNote?
     @Published var markdown = ""

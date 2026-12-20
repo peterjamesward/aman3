@@ -117,6 +117,7 @@ struct PagePickerGrid: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.navigateToImagePage) private var navigateToImagePage
     @Environment(\.researchWorkspaceID) private var researchWorkspaceID
+    @EnvironmentObject private var researchNotesCatalog: ResearchNotesCatalog
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
 
@@ -148,6 +149,10 @@ struct PagePickerGrid: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(pages) { page in
                     let isSelected = selectedPageID == page.id
+                    let hasResearchNote = researchWorkspaceID.map {
+                        researchNotesCatalog.hasNote(photoID: page.id, in: $0)
+                    } ?? false
+                    let hasCitedPage = citedPageIDs.contains(page.id) && onOpenCitedPage != nil
                     ZStack(alignment: .topTrailing) {
                         Button {
                             onSelect(page)
@@ -163,20 +168,27 @@ struct PagePickerGrid: View {
                         .accessibilityLabel(page.summaryTitle ?? "Image \(page.albumPosition + 1)")
                         .accessibilityValue(isSelected ? "Selected" : "Not selected")
 
-                        if citedPageIDs.contains(page.id), let onOpenCitedPage {
-                            Button {
-                                onOpenCitedPage(page)
-                            } label: {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 26, height: 26)
-                                    .background(Color.green.opacity(0.8), in: Circle())
+                        if hasResearchNote || hasCitedPage {
+                            HStack(spacing: 4) {
+                                if hasResearchNote {
+                                    ResearchNoteBadge()
+                                }
+                                if let onOpenCitedPage, hasCitedPage {
+                                    Button {
+                                        onOpenCitedPage(page)
+                                    } label: {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 26, height: 26)
+                                            .background(Color.green.opacity(0.8), in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Open cited item in Browse")
+                                    .help("Open cited item in Browse")
+                                }
                             }
-                            .buttonStyle(.plain)
                             .padding(10)
-                            .accessibilityLabel("Open cited item in Browse")
-                            .help("Open cited item in Browse")
                         }
                     }
                 }

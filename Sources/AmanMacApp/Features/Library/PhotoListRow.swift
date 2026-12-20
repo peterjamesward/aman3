@@ -6,6 +6,7 @@ struct PhotoListRow: View {
     @Environment(\.navigateToImagePage) private var navigateToImagePage
     @Environment(\.openWindow) private var openWindow
     @Environment(\.researchWorkspaceID) private var researchWorkspaceID
+    @EnvironmentObject private var researchNotesCatalog: ResearchNotesCatalog
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
     var isCited = false
@@ -75,6 +76,11 @@ struct PhotoListRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let researchWorkspaceID,
+               researchNotesCatalog.hasNote(photoID: page.id, in: researchWorkspaceID) {
+                ResearchNoteBadge()
+            }
 
             if isCited {
                 Button {

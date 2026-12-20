@@ -38,6 +38,7 @@ struct ImageViewerWindow: View {
     var showsWindowTitle = true
     @StateObject private var model = ImageViewerWindowModel()
     @StateObject private var researchNoteModel = ResearchNoteEditorModel()
+    @EnvironmentObject private var researchNotesCatalog: ResearchNotesCatalog
     @State private var showsResearchNote = false
     @State private var confirmsResearchNoteDeletion = false
 
@@ -60,6 +61,11 @@ struct ImageViewerWindow: View {
                 if request?.researchID != nil {
                     Button(action: toggleResearchNote) {
                         Image(systemName: researchNoteModel.note == nil ? "square.and.pencil" : "note.text")
+                            .frame(width: 30, height: 30)
+                            .background(
+                                researchNoteModel.note == nil ? Color.clear : Color.yellow.opacity(0.55),
+                                in: Circle()
+                            )
                     }
                     .buttonStyle(.plain)
                     .disabled(researchNoteModel.isLoading || researchNoteModel.isSaving)
@@ -90,6 +96,13 @@ struct ImageViewerWindow: View {
             )
             await pageTask
             await noteTask
+            if let note = researchNoteModel.note {
+                researchNotesCatalog.setHasNote(
+                    true,
+                    photoID: note.photoID,
+                    in: note.workspaceID
+                )
+            }
         }
         .onChange(of: request) { _ in
             showsResearchNote = false
@@ -101,8 +114,14 @@ struct ImageViewerWindow: View {
         ) {
             Button("Delete Note", role: .destructive) {
                 Task {
+                    let note = researchNoteModel.note
                     await researchNoteModel.deleteNote()
-                    if researchNoteModel.note == nil {
+                    if let note, researchNoteModel.note == nil {
+                        researchNotesCatalog.setHasNote(
+                            false,
+                            photoID: note.photoID,
+                            in: note.workspaceID
+                        )
                         showsResearchNote = false
                     }
                 }
@@ -228,6 +247,13 @@ struct ImageViewerWindow: View {
         showsResearchNote = true
         Task {
             await researchNoteModel.createNote()
+            if let note = researchNoteModel.note {
+                researchNotesCatalog.setHasNote(
+                    true,
+                    photoID: note.photoID,
+                    in: note.workspaceID
+                )
+            }
         }
     }
 
