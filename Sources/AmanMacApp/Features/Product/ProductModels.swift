@@ -198,8 +198,7 @@ struct ProductContentCard: Codable, Equatable, Identifiable {
         if let imageData = card.pastedImagePNGData {
             blocks.append("![Pasted image](data:image/png;base64,\(imageData.base64EncodedString()))")
         }
-        let title = card.origin == .knowledgeBase ? "" : card.title
-        let renderedContent = renderingHint.render(card.displayContent, title: title)
+        let renderedContent = renderingHint.render(card.displayContent, title: card.title)
         if !renderedContent.isEmpty {
             blocks.append(renderedContent)
         }
@@ -285,10 +284,10 @@ enum ProductCitationLocality: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .block: "Block (Card)"
-        case .section: "Section"
-        case .chapter: "Chapter"
-        case .end: "End"
+        case .block: "Citation at block end"
+        case .section: "Citation at section end"
+        case .chapter: "Citation at chapter end"
+        case .end: "Citation at document end"
         }
     }
 }
@@ -302,9 +301,9 @@ enum ProductCitationDetailLevel: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .albumTitle: "Folder title only"
-        case .documentAndAlbum: "Document title and folder"
-        case .documentAuthorAndAlbum: "Document title, author if known, folder"
+        case .albumTitle: "Cite: Folder title only"
+        case .documentAndAlbum: "Cite: Document title and folder"
+        case .documentAuthorAndAlbum: "Cite: Document title, author if known, folder"
         }
     }
 
@@ -442,14 +441,11 @@ struct Product: Codable, Equatable, Identifiable {
                 for productCard in section.contentCards {
                     let cardHeadingLevel = usesChapters ? 3 : (usesSections ? 2 : 1)
                     var cardBlocks: [String] = []
-                    let isKnowledgeBaseCard = productCard.card.origin == .knowledgeBase
-                    if !isKnowledgeBaseCard {
-                        if !productCard.renderingHint.usesDirectiveTitle
-                            || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
-                        }
-                        appendContext(productCard.card.context, to: &cardBlocks)
+                    if !productCard.renderingHint.usesDirectiveTitle
+                        || productCard.card.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        appendHeading(productCard.card.title, level: cardHeadingLevel, to: &cardBlocks)
                     }
+                    appendContext(productCard.card.context, to: &cardBlocks)
                     appendAbstract(productCard.renderedMarkdown, to: &cardBlocks)
                     if useBibTeXCitations {
                         let references = ProductArchiveBibliography.references(for: productCard.card.citations)

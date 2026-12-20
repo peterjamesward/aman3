@@ -42,13 +42,13 @@ final class ProductRepositoryTests: XCTestCase {
         XCTAssertTrue(product.consolidatedMarkdown.contains("> First line\n>\n> Third line"))
     }
 
-    func testKnowledgeBaseCardsRenderOnlyFactsInProductMarkdown() {
+    func testKnowledgeBaseCardsRenderTitleContextAndFactsInProductMarkdown() {
         let card = ContentCard(
             id: "knowledge-base:person-1",
             origin: .knowledgeBase,
             title: "Ada Lovelace",
             context: "Person",
-            content: "A mathematician and writer.",
+            content: "# Ada Lovelace\n\nA mathematician and writer.",
             citations: [],
             imageName: nil,
             imageAssetIdentifier: nil
@@ -58,7 +58,10 @@ final class ProductRepositoryTests: XCTestCase {
             contentCards: [ProductContentCard(card: card)]
         )
 
-        XCTAssertEqual(product.consolidatedMarkdown, "A mathematician and writer.")
+        XCTAssertEqual(
+            product.consolidatedMarkdown,
+            "# Ada Lovelace\n\n*Person*\n\nA mathematician and writer."
+        )
     }
 
     func testMySTRenderingHintsExportCalloutsAdmonitionsSidebarsAndMarginNotes() throws {

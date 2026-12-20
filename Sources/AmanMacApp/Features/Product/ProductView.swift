@@ -1093,7 +1093,7 @@ struct ProductView: View {
     private var previewPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Consolidated Markdown")
+                Text("Preview")
                     .font(.headline)
                 Spacer()
                 Picker("Citation locality", selection: $model.citationLocality) {
@@ -1102,6 +1102,7 @@ struct ProductView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .labelsHidden()
                 .accessibilityLabel("Citation locality")
                 Picker("Citation details", selection: $model.citationDetailLevel) {
                     ForEach(ProductCitationDetailLevel.allCases) { detail in
@@ -1109,6 +1110,7 @@ struct ProductView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .labelsHidden()
                 .accessibilityLabel("Citation detail level")
             }
             .padding(.horizontal, 14)
@@ -1117,7 +1119,7 @@ struct ProductView: View {
             Divider()
 
             if model.consolidatedMarkdown.isEmpty {
-                Text("The consolidated content will appear here.")
+                Text("The preview will appear here.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
