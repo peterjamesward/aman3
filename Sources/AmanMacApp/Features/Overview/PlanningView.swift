@@ -17,7 +17,18 @@ struct PlanningView: View {
     let onBrowse: (ResearchPlanFolder) -> Void
     let onSeekAndAsk: (ResearchPlanFolder) -> Void
 
-    @State private var selectedStatus: ResearchPlanStatus?
+    @AppStorage("planningStatusFilter") private var selectedStatusRaw = ""
+
+    private var selectedStatus: ResearchPlanStatus? {
+        ResearchPlanStatus(rawValue: selectedStatusRaw)
+    }
+
+    private var selectedStatusBinding: Binding<ResearchPlanStatus?> {
+        Binding(
+            get: { selectedStatus },
+            set: { selectedStatusRaw = $0?.rawValue ?? "" }
+        )
+    }
 
     private var visibleFolders: [ResearchPlanFolder] {
         guard let selectedStatus else { return folders }
@@ -38,7 +49,7 @@ struct PlanningView: View {
                 Text("Folders of interest")
                     .font(.title2.weight(.semibold))
                 Spacer()
-                Picker("Filter by status", selection: $selectedStatus) {
+                Picker("Filter by status", selection: selectedStatusBinding) {
                     Text("All statuses").tag(nil as ResearchPlanStatus?)
                     ForEach(ResearchPlanStatus.allCases) { status in
                         Text(status.title).tag(Optional(status))

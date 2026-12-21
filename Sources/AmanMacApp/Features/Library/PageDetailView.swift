@@ -132,7 +132,7 @@ struct PageDetailView: View {
     @Environment(\.navigateToImagePage) private var navigateToImagePage
     @Environment(\.openWindow) private var openWindow
     @Environment(\.researchWorkspaceID) private var researchWorkspaceID
-    @State private var selectedTab: PageDetailTab = .image
+    @AppStorage("pageDetailTab") private var selectedTab: PageDetailTab = .image
     private let selectedTabBinding: Binding<PageDetailTab>?
     @State private var zoomScale: CGFloat = 1
     @State private var pinchStartScale: CGFloat = 1
@@ -167,7 +167,6 @@ struct PageDetailView: View {
         self.showsPreviewPicker = showsPreviewPicker
         self.opensImageOnDoubleClick = opensImageOnDoubleClick
         selectedTabBinding = selectedTab
-        _selectedTab = State(initialValue: selectedTab?.wrappedValue ?? .image)
     }
 
     private var previewTabSelection: Binding<PageDetailTab> {

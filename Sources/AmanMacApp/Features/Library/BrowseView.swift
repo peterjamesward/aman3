@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private struct BrowseAlbum: Identifiable {
@@ -20,25 +21,36 @@ struct BrowseView: View {
     @State private var lastOpenedCardRouteID: UUID?
     @State private var lastOpenedFolderRouteID: UUID?
     @State private var didLoadHierarchy = false
-    @State private var previewTab = PageDetailTab.image
+    @State private var resizingColumnRatios: [CGFloat]?
+    @AppStorage("browseColumnRatios") private var browseColumnRatios = ""
+    @AppStorage("pageDetailTab") private var previewTab = PageDetailTab.image
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
+    private let splitDividerWidth: CGFloat = 8
 
     var body: some View {
-        HSplitView {
-            albumList
-                .frame(minWidth: 180, idealWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { geometry in
+            let availableWidth = max(0, geometry.size.width - splitDividerWidth * 2)
+            let ratios = resizingColumnRatios ?? BrowseColumnLayout.ratios(from: browseColumnRatios)
+            let widths = BrowseColumnLayout.widths(for: ratios, availableWidth: availableWidth)
 
-            pageList
-                .frame(minWidth: 200, idealWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
-
-            previewPane
-                .frame(minWidth: 300, idealWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
-                .layoutPriority(1)
+            HStack(spacing: 0) {
+                albumList
+                    .frame(width: widths[0])
+                    .frame(maxHeight: .infinity)
+                columnDivider(at: 0, availableWidth: availableWidth)
+                pageList
+                    .frame(width: widths[1])
+                    .frame(maxHeight: .infinity)
+                columnDivider(at: 1, availableWidth: availableWidth)
+                previewPane
+                    .frame(width: widths[2])
+                    .frame(maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: model.selectedCollectionID) { albumID in
             Task {
                 await model.loadPhotos(in: albumID, model: selectedSummaryModel)
@@ -89,6 +101,47 @@ struct BrowseView: View {
                 model.searchPages(searchQuery, matching: searchTermMode)
             }
         }
+    }
+
+    private func columnDivider(at index: Int, availableWidth: CGFloat) -> some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(width: 1)
+            .frame(width: splitDividerWidth)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > 0.5 else { return }
+                        let startingRatios = BrowseColumnLayout.ratios(from: browseColumnRatios)
+                        resizingColumnRatios = BrowseColumnLayout.ratios(
+                            afterResizingDivider: index,
+                            by: value.translation.width,
+                            startingRatios: startingRatios,
+                            availableWidth: availableWidth
+                        )
+                    }
+                    .onEnded { _ in
+                        if let resizingColumnRatios {
+                            browseColumnRatios = BrowseColumnLayout.storedValue(for: resizingColumnRatios)
+                        }
+                        resizingColumnRatios = nil
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Resize Browse columns")
+            .accessibilityHint("Adjust the widths of the Browse columns")
+            .accessibilityAdjustableAction { direction in
+                let delta: CGFloat = direction == .increment ? 20 : -20
+                guard let ratios = BrowseColumnLayout.ratios(
+                    afterResizingDivider: index,
+                    by: delta,
+                    startingRatios: BrowseColumnLayout.ratios(from: browseColumnRatios),
+                    availableWidth: availableWidth
+                ) else { return }
+                browseColumnRatios = BrowseColumnLayout.storedValue(for: ratios)
+            }
+            .help("Drag to resize columns")
     }
 
     private func restoreCardRoute() {

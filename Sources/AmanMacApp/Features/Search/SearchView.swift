@@ -21,7 +21,7 @@ struct SearchView: View {
     @StateObject private var draftingStyleStore = DraftingStyleStore()
     @State private var question = ""
     @State private var albumPrefixFilter = ""
-    @State private var showsAlbumList = true
+    @AppStorage("searchShowsAlbumList") private var showsAlbumList = true
     @State private var lastOpenedCardRouteID: UUID?
     @State private var lastOpenedPlanningFolderRouteID: UUID?
     @State private var activePlanningFolder: PlanningSearchRoute?

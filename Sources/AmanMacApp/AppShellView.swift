@@ -18,7 +18,7 @@ struct AppShellView: View {
     @State private var imagePageID: String?
     @State private var imagePageOpensResearchNote = false
     @State private var didInitializeNavigationHistory = false
-    @State private var isSidebarVisible = true
+    @AppStorage("viewsSidebarVisible") private var isSidebarVisible = true
     @State private var savedContentCards: [ParkedContentCard] = []
     @State private var openContentCard: ContentCard?
     @State private var didRestoreSavedContentCards = false
@@ -39,7 +39,7 @@ struct AppShellView: View {
     @StateObject private var recentSemanticQuestions: RecentSemanticQuestions
     @State private var knowledgeBaseSearchQuery: String
     @State private var knowledgeBaseSearchRequestID = 0
-    @State private var searchTermMode: SearchTermMode
+    @AppStorage("searchTermMode") private var searchTermMode = SearchTermMode.all
     @State private var didCheckOllamaAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
@@ -72,7 +72,12 @@ struct AppShellView: View {
         _searchQuery = State(initialValue: workspace.state.searchQuery)
         _semanticSearchQuery = State(initialValue: workspace.state.semanticSearchQuery)
         _knowledgeBaseSearchQuery = State(initialValue: workspace.state.knowledgeBaseSearchQuery)
-        _searchTermMode = State(initialValue: workspace.state.searchTermMode)
+        if UserDefaults.standard.object(forKey: "searchTermMode") == nil {
+            _searchTermMode = AppStorage(
+                wrappedValue: workspace.state.searchTermMode,
+                "searchTermMode"
+            )
+        }
         _recentSemanticQuestions = StateObject(
             wrappedValue: RecentSemanticQuestions(windowID: windowID)
         )

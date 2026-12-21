@@ -8,8 +8,6 @@ private final class ProductEditorModel: ObservableObject {
     @Published var chapters = ProductEditorModel.initialChapters()
     @Published var usesSections = false
     @Published var usesChapters = false
-    @Published var citationLocality: ProductCitationLocality = .block
-    @Published var citationDetailLevel: ProductCitationDetailLevel = .albumTitle
     @Published private(set) var products: [Product] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var researchNotes: [ResearchNote] = []
@@ -29,7 +27,10 @@ private final class ProductEditorModel: ObservableObject {
         chapters.flatMap { $0.sections.flatMap(\.contentCards) }
     }
 
-    var consolidatedMarkdown: String {
+    func consolidatedMarkdown(
+        citationLocality: ProductCitationLocality,
+        citationDetailLevel: ProductCitationDetailLevel
+    ) -> String {
         currentProduct.consolidatedMarkdown(
             citationLocality: citationLocality,
             citationDetailLevel: citationDetailLevel
@@ -209,7 +210,9 @@ private final class ProductEditorModel: ObservableObject {
     func exportMySTProject(
         to parentDirectoryURL: URL,
         includeBibTeX: Bool,
-        authorName: String
+        authorName: String,
+        citationLocality: ProductCitationLocality,
+        citationDetailLevel: ProductCitationDetailLevel
     ) -> URL? {
         do {
             let markdown = currentProduct.consolidatedMarkdown(
@@ -615,12 +618,12 @@ private struct ProductSourceDragItem: Codable, Sendable, Transferable {
 }
 
 struct ProductView: View {
-    private enum ContentCardsLayout: Hashable {
+    private enum ContentCardsLayout: String {
         case list
         case grid
     }
 
-    private enum ResearchNotesLayout: Hashable {
+    private enum ResearchNotesLayout: String {
         case list
         case grid
     }
@@ -661,9 +664,12 @@ struct ProductView: View {
     @State private var isDiscardConfirmationPresented = false
     @State private var pendingAction: PendingAction?
     @State private var pendingContentCardDeletion: ContentCard?
-    @State private var selectedRightPane = RightPane.preview
-    @State private var contentCardsLayout = ContentCardsLayout.list
-    @State private var researchNotesLayout = ResearchNotesLayout.list
+    @AppStorage("productRightPane") private var selectedRightPane = RightPane.preview
+    @AppStorage("productContentCardsLayout") private var contentCardsLayout = ContentCardsLayout.list
+    @AppStorage("productResearchNotesLayout") private var researchNotesLayout = ResearchNotesLayout.list
+    @AppStorage("productCitationLocality") private var citationLocality = ProductCitationLocality.block
+    @AppStorage("productCitationDetailLevel")
+    private var citationDetailLevel = ProductCitationDetailLevel.albumTitle
     @State private var collapsedChapterIDs = Set<UUID>()
     @State private var collapsedSectionIDs = Set<UUID>()
     @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
@@ -1078,6 +1084,13 @@ struct ProductView: View {
         return sourceContentCards.filter { !assignedIDs.contains($0.id) }
     }
 
+    private var consolidatedMarkdown: String {
+        model.consolidatedMarkdown(
+            citationLocality: citationLocality,
+            citationDetailLevel: citationDetailLevel
+        )
+    }
+
     private var availableResearchNotes: [ResearchNote] {
         let assignedIDs = Set(
             model.contentCards
@@ -1096,7 +1109,7 @@ struct ProductView: View {
                 Text("Preview")
                     .font(.headline)
                 Spacer()
-                Picker("Citation locality", selection: $model.citationLocality) {
+                Picker("Citation locality", selection: $citationLocality) {
                     ForEach(ProductCitationLocality.allCases) { locality in
                         Text(locality.title).tag(locality)
                     }
@@ -1104,7 +1117,7 @@ struct ProductView: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .accessibilityLabel("Citation locality")
-                Picker("Citation details", selection: $model.citationDetailLevel) {
+                Picker("Citation details", selection: $citationDetailLevel) {
                     ForEach(ProductCitationDetailLevel.allCases) { detail in
                         Text(detail.title).tag(detail)
                     }
@@ -1118,13 +1131,13 @@ struct ProductView: View {
 
             Divider()
 
-            if model.consolidatedMarkdown.isEmpty {
+            if consolidatedMarkdown.isEmpty {
                 Text("The preview will appear here.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    MarkdownAnswerView(markdown: model.consolidatedMarkdown)
+                    MarkdownAnswerView(markdown: consolidatedMarkdown)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .padding(14)
@@ -1445,7 +1458,9 @@ struct ProductView: View {
         if let projectURL = model.exportMySTProject(
             to: parentDirectoryURL,
             includeBibTeX: includeBibTeXInMySTExport,
-            authorName: mySTAuthorName
+            authorName: mySTAuthorName,
+            citationLocality: citationLocality,
+            citationDetailLevel: citationDetailLevel
         ) {
             NSWorkspace.shared.activateFileViewerSelecting([projectURL])
         }
