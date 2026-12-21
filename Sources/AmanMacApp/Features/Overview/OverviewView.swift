@@ -69,6 +69,8 @@ struct OverviewView: View {
     @AppStorage("showSampleActivity") private var showSampleActivity = true
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
@@ -82,7 +84,15 @@ struct OverviewView: View {
     private var activeLanguageModelIdentifier: String {
         LanguageModelProvider.modelIdentifier(
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             ollamaModel: ollamaSummarizationModel
+        )
+    }
+
+    private var activeLanguageModelProvider: LanguageModelProvider.Selection {
+        LanguageModelProvider.selection(
+            useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3
         )
     }
 
@@ -138,6 +148,7 @@ struct OverviewView: View {
                                     baseURL: ollamaURL,
                                     model: ollamaSummarizationModel,
                                     useFoundationModels: useFoundationModels,
+                                    useCoreAIQwen3: useCoreAIQwen3,
                                     contextTokenLimit: ollamaContextTokenLimit,
                                     outputTokenLimit: ollamaOutputTokenLimit,
                                     forceRestart: true
@@ -149,6 +160,7 @@ struct OverviewView: View {
                                 baseURL: ollamaURL,
                                 model: ollamaSummarizationModel,
                                 useFoundationModels: useFoundationModels,
+                                useCoreAIQwen3: useCoreAIQwen3,
                                 contextTokenLimit: ollamaContextTokenLimit,
                                 outputTokenLimit: ollamaOutputTokenLimit,
                                 forceRestart: true
@@ -187,6 +199,7 @@ struct OverviewView: View {
                                 baseURL: ollamaURL,
                                 model: ollamaSummarizationModel,
                                 useFoundationModels: useFoundationModels,
+                                useCoreAIQwen3: useCoreAIQwen3,
                                 contextTokenLimit: ollamaContextTokenLimit,
                                 outputTokenLimit: ollamaOutputTokenLimit,
                                 forceRestart: true
@@ -287,7 +300,7 @@ struct OverviewView: View {
         .onChange(of: ollamaSummarizationModel) { _ in
             Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
         }
-        .onChange(of: useFoundationModels) { _ in
+        .onChange(of: activeLanguageModelProvider) { _ in
             Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
         }
         .onChange(of: isVisible) { isVisible in

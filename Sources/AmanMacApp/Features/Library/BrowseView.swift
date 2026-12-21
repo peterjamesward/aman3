@@ -28,6 +28,8 @@ struct BrowseView: View {
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
     private let splitDividerWidth: CGFloat = 8
@@ -35,6 +37,7 @@ struct BrowseView: View {
     private var activeSummaryModel: String {
         LanguageModelProvider.modelIdentifier(
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             ollamaModel: selectedSummaryModel
         )
     }

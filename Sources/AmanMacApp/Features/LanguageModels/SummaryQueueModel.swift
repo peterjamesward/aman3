@@ -15,7 +15,7 @@ final class SummaryQueueModel: ObservableObject {
     private var generation = 0
     private var configuredURL = ""
     private var configuredModel = ""
-    private var configuredProvider: Bool?
+    private var configuredProvider: LanguageModelProvider.Selection?
     private var configuredContextTokenLimit = OllamaTokenLimit.defaultContext
     private var configuredOutputTokenLimit = OllamaTokenLimit.defaultOutput
 
@@ -23,18 +23,24 @@ final class SummaryQueueModel: ObservableObject {
         baseURL: String,
         model: String,
         useFoundationModels: Bool = false,
+        useCoreAIQwen3: Bool = false,
         contextTokenLimit: Int = OllamaTokenLimit.defaultContext,
         outputTokenLimit: Int = OllamaTokenLimit.defaultOutput,
         forceRestart: Bool = false
     ) {
+        let provider = LanguageModelProvider.selection(
+            useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3
+        )
         let modelIdentifier = LanguageModelProvider.modelIdentifier(
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             ollamaModel: model
         )
         if !forceRestart,
            configuredURL == baseURL,
            configuredModel == modelIdentifier,
-           configuredProvider == useFoundationModels,
+           configuredProvider == provider,
            configuredContextTokenLimit == contextTokenLimit,
            configuredOutputTokenLimit == outputTokenLimit {
             if workerTask != nil || problem != nil {
@@ -51,27 +57,39 @@ final class SummaryQueueModel: ObservableObject {
         workerTask = nil
         configuredURL = baseURL
         configuredModel = modelIdentifier
-        configuredProvider = useFoundationModels
+        configuredProvider = provider
         configuredContextTokenLimit = contextTokenLimit
         configuredOutputTokenLimit = outputTokenLimit
         problem = nil
 
-        guard useFoundationModels || !model.isEmpty else {
+        guard provider != .ollama || !model.isEmpty else {
             isRunning = false
             problem = "Choose a summarisation model in Settings > Language models."
             Task { await refreshRemaining(model: modelIdentifier.isEmpty ? nil : modelIdentifier) }
             return
         }
-        guard useFoundationModels || !baseURL.isEmpty else {
+        guard provider != .ollama || !baseURL.isEmpty else {
             isRunning = false
             Task { await refreshRemaining(model: modelIdentifier) }
             return
         }
-        guard !useFoundationModels || LanguageModelProvider.foundationModelsAvailable else {
-            isRunning = false
-            problem = LanguageModelProvider.foundationModelsAvailabilityMessage
-            Task { await refreshRemaining(model: modelIdentifier) }
-            return
+        switch provider {
+        case .ollama:
+            break
+        case .foundationModels:
+            guard LanguageModelProvider.foundationModelsAvailable else {
+                isRunning = false
+                problem = LanguageModelProvider.foundationModelsAvailabilityMessage
+                Task { await refreshRemaining(model: modelIdentifier) }
+                return
+            }
+        case .coreAIQwen3:
+            guard LanguageModelProvider.coreAIQwen3Available else {
+                isRunning = false
+                problem = LanguageModelProvider.coreAIQwen3AvailabilityMessage
+                Task { await refreshRemaining(model: modelIdentifier) }
+                return
+            }
         }
 
         workerTask = Task {
@@ -79,6 +97,7 @@ final class SummaryQueueModel: ObservableObject {
                 baseURL: baseURL,
                 model: modelIdentifier,
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 contextTokenLimit: contextTokenLimit,
                 outputTokenLimit: outputTokenLimit,
                 generation: currentGeneration
@@ -114,6 +133,7 @@ final class SummaryQueueModel: ObservableObject {
         baseURL: String,
         model: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         contextTokenLimit: Int,
         outputTokenLimit: Int,
         generation currentGeneration: Int
@@ -131,8 +151,16 @@ final class SummaryQueueModel: ObservableObject {
         do {
             await refreshRemaining(model: model)
             let connection: OllamaConnection?
-            if useFoundationModels {
+            if useFoundationModels || useCoreAIQwen3 {
                 connection = nil
+                if useCoreAIQwen3 {
+                    guard #available(macOS 27.0, *) else {
+                        throw FoundationModelServiceError.unavailable(
+                            LanguageModelProvider.coreAIQwen3AvailabilityMessage
+                        )
+                    }
+                    try await CoreAIQwen3Service.prepare()
+                }
             } else {
                 let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
                 guard ollamaConnection.models.contains(where: { $0.name == model }) else {
@@ -164,6 +192,7 @@ final class SummaryQueueModel: ObservableObject {
                         page,
                         model: model,
                         useFoundationModels: useFoundationModels,
+                        useCoreAIQwen3: useCoreAIQwen3,
                         baseURL: connection?.baseURL,
                         contextTokenLimit: contextTokenLimit,
                         outputTokenLimit: outputTokenLimit
@@ -208,6 +237,7 @@ final class SummaryQueueModel: ObservableObject {
                         album,
                         model: model,
                         useFoundationModels: useFoundationModels,
+                        useCoreAIQwen3: useCoreAIQwen3,
                         baseURL: connection?.baseURL,
                         contextTokenLimit: contextTokenLimit,
                         outputTokenLimit: outputTokenLimit
@@ -256,6 +286,7 @@ final class SummaryQueueModel: ObservableObject {
                         page,
                         model: model,
                         useFoundationModels: useFoundationModels,
+                        useCoreAIQwen3: useCoreAIQwen3,
                         baseURL: connection?.baseURL,
                         contextTokenLimit: contextTokenLimit,
                         outputTokenLimit: outputTokenLimit
@@ -298,6 +329,7 @@ final class SummaryQueueModel: ObservableObject {
         _ document: OCRSearchDocument,
         model: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: URL?,
         contextTokenLimit: Int,
         outputTokenLimit: Int
@@ -309,6 +341,7 @@ final class SummaryQueueModel: ObservableObject {
                     text: document.text,
                     imageName: document.imageName,
                     useFoundationModels: useFoundationModels,
+                    useCoreAIQwen3: useCoreAIQwen3,
                     model: model,
                     baseURL: baseURL,
                     contextTokenLimit: contextTokenLimit,
@@ -328,6 +361,7 @@ final class SummaryQueueModel: ObservableObject {
         _ album: OCRAlbum,
         model: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: URL?,
         contextTokenLimit: Int,
         outputTokenLimit: Int
@@ -338,6 +372,7 @@ final class SummaryQueueModel: ObservableObject {
                 return try await TextGenerationService.summarizeAlbum(
                     album: album,
                     useFoundationModels: useFoundationModels,
+                    useCoreAIQwen3: useCoreAIQwen3,
                     model: model,
                     baseURL: baseURL,
                     contextTokenLimit: contextTokenLimit,
@@ -357,6 +392,7 @@ final class SummaryQueueModel: ObservableObject {
         _ document: OCRSearchDocument,
         model: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: URL?,
         contextTokenLimit: Int,
         outputTokenLimit: Int
@@ -368,6 +404,7 @@ final class SummaryQueueModel: ObservableObject {
                     text: document.text,
                     imageName: document.imageName,
                     useFoundationModels: useFoundationModels,
+                    useCoreAIQwen3: useCoreAIQwen3,
                     model: model,
                     baseURL: baseURL,
                     contextTokenLimit: contextTokenLimit,

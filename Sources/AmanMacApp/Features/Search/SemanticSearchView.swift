@@ -22,6 +22,8 @@ struct SemanticSearchView: View {
     @AppStorage("semanticSearchPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -312,6 +314,7 @@ struct SemanticSearchView: View {
                 using: result.sources,
                 draftingInstructions: semanticSearchDraftingInstructions,
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 baseURL: ollamaURL,
                 model: selectedModel,
                 contextTokenLimit: contextTokenLimit,

@@ -369,6 +369,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
         entry: KnowledgeBaseEntry,
         sourceSignature: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -384,7 +385,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
             }
         }
 
-        guard useFoundationModels || !model.isEmpty else {
+        guard useFoundationModels || useCoreAIQwen3 || !model.isEmpty else {
             errorMessage = "Choose a model in Settings > Language models to generate facts."
             return
         }
@@ -392,6 +393,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
         do {
             let modelIdentifier = LanguageModelProvider.modelIdentifier(
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 ollamaModel: model
             )
             let cachedFacts = try await Task.detached(priority: .utility) {
@@ -409,7 +411,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
             }
 
             let connection: OllamaConnection?
-            if useFoundationModels {
+            if useFoundationModels || useCoreAIQwen3 {
                 connection = nil
             } else {
                 let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
@@ -422,6 +424,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
             let generatedFacts = try await TextGenerationService.generateKnowledgeFacts(
                 for: entry,
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 model: model,
                 baseURL: connection?.baseURL,
                 contextTokenLimit: contextTokenLimit,
@@ -451,6 +454,10 @@ private struct KnowledgeFactsPane: View {
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3ModelPathKey)
+    private var coreAIQwen3ModelPath = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -466,12 +473,13 @@ private struct KnowledgeFactsPane: View {
     private var activeLanguageModelIdentifier: String {
         LanguageModelProvider.modelIdentifier(
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             ollamaModel: selectedModel
         )
     }
 
     private var requestID: String {
-        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(activeLanguageModelIdentifier)|\(retryCount)"
+        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(coreAIQwen3ModelPath)|\(activeLanguageModelIdentifier)|\(retryCount)"
     }
 
     var body: some View {
@@ -531,6 +539,7 @@ private struct KnowledgeFactsPane: View {
                 entry: entry,
                 sourceSignature: sourceSignature,
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 baseURL: ollamaURL,
                 model: selectedModel,
                 contextTokenLimit: contextTokenLimit,

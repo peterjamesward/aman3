@@ -4,7 +4,7 @@ A native macOS SwiftUI starter for building apps with familiar macOS navigation,
 
 ## Run
 
-Requires Xcode or the Swift toolchain on macOS 13 or later.
+Requires Xcode 27 or the Swift 6.4 toolchain on macOS 27 or later.
 
 ```sh
 ./scripts/run-macos-app.sh
@@ -36,11 +36,24 @@ Use **Browse** to navigate the imported folder hierarchy in item order, or **Sea
 
 The **Use Apple Foundation Models** toggle selects Apple's on-device model instead. It requires macOS 26 or later, Apple Intelligence availability, and an M1-or-later Mac. When selected, item and folder summaries, knowledge extraction and facts, Seek and Ask / Semantic Search answers, and product abstracts use Foundation Models; prompts and archive text stay on this Mac and are not sent to Ollama. An unavailable Foundation Model produces an error rather than silently falling back to Ollama. Foundation Models use permissive content-transformation guardrails so source-supported historical material, including war and casualties, can be summarized and discussed plainly. Switching providers does not clear existing content or automatically start Foundation Model analysis. Existing summaries remain visible; use **Overview > Start analysis** to generate summaries with the selected provider. Running analysis with another provider may replace the single current summary for an item. Knowledge-facts caches are kept separately by provider/model.
 
+The **Use Core AI with Qwen3 4B** toggle runs the same generation features with an exported, 4-bit Qwen3 4B model locally through Apple's Core AI framework. The provided export settings limit its context to 8K tokens for M1 memory use. It requires macOS 27 or later and an exported model bundle. To prepare one, install `uv`, clone [apple/coreai-models](https://github.com/apple/coreai-models), change into that repository, then run:
+
+```sh
+cd coreai-models
+uv run coreai.llm.export Qwen/Qwen3-4B \
+  --compression 4bit \
+  --max-context-length 8192 \
+  --stream-weights \
+  --output-dir "$HOME/Library/Application Support/Aman/Models/Qwen3-4B"
+```
+
+Select the `qwen3_4b_4bit_dynamic` folder created inside the export directory in **Settings > Language models**, then use **Run Local Model Test** to verify inference. The model is not bundled with the app; its initial export downloads model files, while archive prompts and responses remain on this Mac. Core AI uses its own provider-specific summary and knowledge caches.
+
 **Settings > Drafting styles** stores named drafting instructions locally, with sample styles available on first launch. Add, edit, or delete styles; changes are saved automatically.
 
 Items with OCR text and no current summary for the selected model are processed sequentially by a background worker. It requests a title and summary targeting about 50 words without enforcing a word count; page numbers are not inferred. It also extracts supported knowledge entities from each item's OCR text and stores entity-to-item citations locally. Responses may vary in format, so JSON, labeled fields, and plain prose are normalized where possible. An unusable item response is reported and left pending while the worker continues with other items. Pending summaries and extractions are derived from missing or stale records rather than a separate job table. After all items in a folder have current summaries, the worker creates a meta-summary answering “What’s in this album?” Its length adapts to whether the folder has a specific subject or diverse contents. Overview reports items and folders summarised and can start or retry the remaining work. The Items list displays saved item titles and summaries, falling back to OCR text when no summary exists; the window footer shows remaining work.
 
-When Ollama is selected, model discovery and generated requests are logged locally to `~/Library/Application Support/Aman/ollama-response.log`, including request bodies, successful and failed responses, HTTP status, transport errors, and decode errors. Summary and entity outputs request schema-constrained JSON; labeled `Title:` and `Summary:` text is also accepted when a model ignores the summary schema, and album summaries accept an `answer` JSON field when a model returns that instead of `summary`. A malformed response after HTTP 200 and timed-out requests are not retried; other transient network errors and HTTP 429/5xx responses may be retried. Each request/response body is capped at 256 KB; the active log and one rotated backup are capped at 10 MB each. Logs may contain OCR text and generated summaries, including text sent to cloud models, so review them before sharing. Foundation Model requests do not use Ollama or its request log.
+When Ollama is selected, model discovery and generated requests are logged locally to `~/Library/Application Support/Aman/ollama-response.log`, including request bodies, successful and failed responses, HTTP status, transport errors, and decode errors. Summary and entity outputs request schema-constrained JSON; labeled `Title:` and `Summary:` text is also accepted when a model ignores the summary schema, and album summaries accept an `answer` JSON field when a model returns that instead of `summary`. A malformed response after HTTP 200 and timed-out requests are not retried; other transient network errors and HTTP 429/5xx responses may be retried. Each request/response body is capped at 256 KB; the active log and one rotated backup are capped at 10 MB each. Logs may contain OCR text and generated summaries, including text sent to cloud models, so review them before sharing. Foundation Model and Core AI requests do not use Ollama or its request log.
 
 To isolate and replay the latest logged Ollama chat request once, run `python3 Scripts/replay_last_ollama_request.py`. It replays the logged payload without automatic retries, records the response in the interaction log, and reports output length and repeated phrases. Use `--num-predict` to test a lower output cap or `--timeout` to adjust the request timeout.
 

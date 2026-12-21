@@ -44,6 +44,8 @@ struct AppShellView: View {
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
     @AppStorage("compactLayout") private var isCompactLayout = false
     @AppStorage("showSampleActivity") private var showSampleActivity = true
@@ -86,7 +88,8 @@ struct AppShellView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        installLanguageModelObservers(
+            VStack(spacing: 0) {
             HSplitView {
                 if isSidebarVisible {
                     VStack(spacing: 0) {
@@ -369,50 +372,42 @@ struct AppShellView: View {
             guard let request = navigationHistory.request else { return }
             applyNavigation(request.destination)
         }
+        )
+    }
+
+    private func installLanguageModelObservers<Content: View>(_ content: Content) -> some View {
+        content
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
-            if useFoundationModels {
-                refreshSummaryQueueCount()
-            } else {
-                resumeSummaryQueue()
-            }
+            photoLibraryIndexDidChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryConfigurationDidChange)) { _ in
-            if useFoundationModels {
-                refreshSummaryQueueCount()
-            } else {
-                resumeSummaryQueue(forceRestart: true)
-            }
+            languageModelConfigurationDidChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .languageModelProviderDidChange)) { _ in
+            languageModelProviderDidChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .coreAIModelConfigurationDidChange)) { _ in
+            coreAIModelConfigurationDidChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: .showLanguageModelSettings)) { _ in
-            settingsSelectedSection = "languageModels"
-            openSettingsWindow()
+            showLanguageModelSettings()
         }
         .onChange(of: ollamaSummarizationModel) { _ in
-            if useFoundationModels {
-                refreshSummaryQueueCount()
-            } else {
-                resumeSummaryQueue(forceRestart: true)
-            }
+            languageModelConfigurationDidChange()
         }
-        .onChange(of: useFoundationModels) { _ in
-            Task {
-                await summaryQueue.stopAndWait(clearProblem: true)
-                await summaryQueue.refreshRemaining(
-                    model: activeLanguageModelIdentifier.isEmpty ? nil : activeLanguageModelIdentifier
-                )
-            }
-        }
-        .task {
-            restoreSavedContentCards()
-            restoreOrphanCards()
-            restoreOpenContentCard()
-            didInitializeNavigationHistory = true
-            recordCurrentNavigation()
-            await checkLanguageModelAtLaunch()
-        }
+        .task { await initializeWorkspaceOnAppear() }
         .task(id: workspace.id) {
             await researchNotesCatalog.load(workspaceID: workspace.id)
         }
+    }
+
+    private func initializeWorkspaceOnAppear() async {
+        restoreSavedContentCards()
+        restoreOrphanCards()
+        restoreOpenContentCard()
+        didInitializeNavigationHistory = true
+        recordCurrentNavigation()
+        await checkLanguageModelAtLaunch()
     }
 
     private func recordCurrentNavigation() {
@@ -662,8 +657,13 @@ struct AppShellView: View {
         guard !didInitializeLanguageModelAtLaunch else { return }
         didInitializeLanguageModelAtLaunch = true
 
-        guard !useFoundationModels else {
+        guard activeLanguageModelProvider == .ollama else {
             refreshSummaryQueueCount()
+            if activeLanguageModelProvider == .coreAIQwen3,
+               !LanguageModelProvider.coreAIQwen3Available {
+                settingsSelectedSection = "languageModels"
+                openSettingsWindow()
+            }
             return
         }
 
@@ -697,7 +697,15 @@ struct AppShellView: View {
     private var activeLanguageModelIdentifier: String {
         LanguageModelProvider.modelIdentifier(
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             ollamaModel: ollamaSummarizationModel
+        )
+    }
+
+    private var activeLanguageModelProvider: LanguageModelProvider.Selection {
+        LanguageModelProvider.selection(
+            useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3
         )
     }
 
@@ -709,11 +717,57 @@ struct AppShellView: View {
         }
     }
 
+    private func photoLibraryIndexDidChange() {
+        if useFoundationModels || useCoreAIQwen3 {
+            refreshSummaryQueueCount()
+        } else {
+            resumeSummaryQueue()
+        }
+    }
+
+    private func showLanguageModelSettings() {
+        settingsSelectedSection = "languageModels"
+        openSettingsWindow()
+    }
+
+    private func languageModelConfigurationDidChange() {
+        if useCoreAIQwen3 {
+            let model = activeLanguageModelIdentifier
+            Task {
+                await summaryQueue.stopAndWait(clearProblem: true)
+                await summaryQueue.refreshRemaining(model: model.isEmpty ? nil : model)
+            }
+        } else if useFoundationModels {
+            refreshSummaryQueueCount()
+        } else {
+            resumeSummaryQueue(forceRestart: true)
+        }
+    }
+
+    private func languageModelProviderDidChange() {
+        Task {
+            await summaryQueue.stopAndWait(clearProblem: true)
+            await summaryQueue.refreshRemaining(
+                model: activeLanguageModelIdentifier.isEmpty ? nil : activeLanguageModelIdentifier
+            )
+        }
+    }
+
+    private func coreAIModelConfigurationDidChange() {
+        guard useCoreAIQwen3 else { return }
+        let model = activeLanguageModelIdentifier
+        Task {
+            await summaryQueue.stopAndWait(clearProblem: true)
+            await summaryQueue.refreshRemaining(model: model.isEmpty ? nil : model)
+        }
+    }
+
     private func resumeSummaryQueue(forceRestart: Bool = false) {
         summaryQueue.resume(
             baseURL: ollamaURL,
             model: ollamaSummarizationModel,
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             contextTokenLimit: ollamaContextTokenLimit,
             outputTokenLimit: ollamaOutputTokenLimit,
             forceRestart: forceRestart

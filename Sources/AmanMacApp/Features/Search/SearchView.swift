@@ -37,6 +37,8 @@ struct SearchView: View {
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -649,6 +651,7 @@ struct SearchView: View {
             using: filteredResults.map(\.document),
             draftingInstructions: selectedDraftingStyle?.instructions ?? "",
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             baseURL: ollamaURL,
             model: selectedModel,
             contextTokenLimit: contextTokenLimit,

@@ -467,6 +467,7 @@ private final class ProductEditorModel: ObservableObject {
     func suggestChapterAbstract(
         _ id: UUID,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -478,6 +479,7 @@ private final class ProductEditorModel: ObservableObject {
             id: id,
             cards: chapter.contentCards,
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             baseURL: baseURL,
             model: model,
             contextTokenLimit: contextTokenLimit,
@@ -490,6 +492,7 @@ private final class ProductEditorModel: ObservableObject {
     func suggestSectionAbstract(
         _ id: UUID,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -502,6 +505,7 @@ private final class ProductEditorModel: ObservableObject {
             id: id,
             cards: section.contentCards,
             useFoundationModels: useFoundationModels,
+            useCoreAIQwen3: useCoreAIQwen3,
             baseURL: baseURL,
             model: model,
             contextTokenLimit: contextTokenLimit,
@@ -531,6 +535,7 @@ private final class ProductEditorModel: ObservableObject {
         id: UUID,
         cards: [ProductContentCard],
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -542,7 +547,7 @@ private final class ProductEditorModel: ObservableObject {
         suggestingAbstractIDs.insert(id)
         defer { suggestingAbstractIDs.remove(id) }
 
-        guard useFoundationModels || !model.isEmpty else {
+        guard useFoundationModels || useCoreAIQwen3 || !model.isEmpty else {
             abstractSuggestionErrors[id] = "Choose a model in Settings > Language models to suggest an abstract."
             return
         }
@@ -553,7 +558,7 @@ private final class ProductEditorModel: ObservableObject {
 
         do {
             let connection: OllamaConnection?
-            if useFoundationModels {
+            if useFoundationModels || useCoreAIQwen3 {
                 connection = nil
             } else {
                 let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
@@ -565,6 +570,7 @@ private final class ProductEditorModel: ObservableObject {
             let generated = try await TextGenerationService.generateProductAbstract(
                 cards: cards,
                 useFoundationModels: useFoundationModels,
+                useCoreAIQwen3: useCoreAIQwen3,
                 model: model,
                 baseURL: connection?.baseURL,
                 contextTokenLimit: contextTokenLimit,
@@ -688,6 +694,8 @@ struct ProductView: View {
     @AppStorage("mystAuthorName") private var mySTAuthorName = ""
     @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
     private var useFoundationModels = false
+    @AppStorage(LanguageModelProvider.coreAIQwen3PreferenceKey)
+    private var useCoreAIQwen3 = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -822,6 +830,7 @@ struct ProductView: View {
                                                 await model.suggestChapterAbstract(
                                                     chapter.id,
                                                     useFoundationModels: useFoundationModels,
+                                                    useCoreAIQwen3: useCoreAIQwen3,
                                                     baseURL: ollamaURL,
                                                     model: selectedModel,
                                                     contextTokenLimit: contextTokenLimit,
@@ -870,6 +879,7 @@ struct ProductView: View {
                                                             await model.suggestSectionAbstract(
                                                                 section.id,
                                                                 useFoundationModels: useFoundationModels,
+                                                                useCoreAIQwen3: useCoreAIQwen3,
                                                                 baseURL: ollamaURL,
                                                                 model: selectedModel,
                                                                 contextTokenLimit: contextTokenLimit,

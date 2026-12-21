@@ -116,6 +116,7 @@ final class LibrarySearchModel: ObservableObject {
         using pages: [OCRSearchDocument],
         draftingInstructions: String,
         useFoundationModels: Bool,
+        useCoreAIQwen3: Bool,
         baseURL: String,
         model modelName: String,
         contextTokenLimit: Int,
@@ -138,13 +139,13 @@ final class LibrarySearchModel: ObservableObject {
             }
 
             do {
-                guard useFoundationModels || !modelName.isEmpty else {
+                guard useFoundationModels || useCoreAIQwen3 || !modelName.isEmpty else {
                     throw OllamaServiceError.invalidResponse(
                         "Choose a text-generation model in Settings > Language models."
                     )
                 }
                 let connection: OllamaConnection?
-                if useFoundationModels {
+                if useFoundationModels || useCoreAIQwen3 {
                     connection = nil
                 } else {
                     let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
@@ -160,6 +161,7 @@ final class LibrarySearchModel: ObservableObject {
                     using: pages,
                     draftingInstructions: draftingInstructions,
                     useFoundationModels: useFoundationModels,
+                    useCoreAIQwen3: useCoreAIQwen3,
                     model: modelName,
                     baseURL: connection?.baseURL,
                     contextTokenLimit: contextTokenLimit,

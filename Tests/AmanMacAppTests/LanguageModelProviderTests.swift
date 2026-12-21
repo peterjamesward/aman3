@@ -17,5 +17,13 @@ final class LanguageModelProviderTests: XCTestCase {
             ),
             LanguageModelProvider.foundationModelIdentifier
         )
+        XCTAssertEqual(
+            LanguageModelProvider.modelIdentifier(
+                useFoundationModels: false,
+                useCoreAIQwen3: true,
+                ollamaModel: "deepseek-v4.1-flash:cloud"
+            ),
+            LanguageModelProvider.coreAIQwen3ModelIdentifier
+        )
     }
 }
