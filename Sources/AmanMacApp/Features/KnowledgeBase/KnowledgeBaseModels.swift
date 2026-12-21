@@ -179,7 +179,16 @@ enum OllamaKnowledgeExtraction {
     }
 
     static func parse(_ content: String) throws -> [OllamaKnowledgeEntity] {
-        let payload = try JSONDecoder().decode(Payload.self, from: Data(content.utf8))
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let json: String
+        if let start = trimmed.firstIndex(of: "{"),
+           let end = trimmed.lastIndex(of: "}"),
+           start <= end {
+            json = String(trimmed[start...end])
+        } else {
+            json = trimmed
+        }
+        let payload = try JSONDecoder().decode(Payload.self, from: Data(json.utf8))
         return payload.entities.compactMap { entity in
             guard let rawTitle = entity.title ?? entity.name,
                   let rawType = entity.type,

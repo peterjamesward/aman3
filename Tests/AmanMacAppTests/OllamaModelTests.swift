@@ -146,6 +146,22 @@ final class OllamaModelTests: XCTestCase {
         XCTAssertEqual(entities.map(\.observedType), ["location", "legislation", "identifier"])
     }
 
+    func testKnowledgeExtractionAcceptsFencedJSONAndUnrecognizedTypes() throws {
+        let entities = try OllamaKnowledgeExtraction.parse("""
+        Here are the extracted entities:
+        ```json
+        {"entities":[
+          {"name":"Supervisors' Manual","type":"document"},
+          {"name":"Wave Motion","type":"chapter"}
+        ]}
+        ```
+        """)
+
+        XCTAssertEqual(entities.map(\.title), ["Supervisors Manual", "Wave Motion"])
+        XCTAssertEqual(entities.map(\.type), [.thing, .other])
+        XCTAssertEqual(entities.map(\.observedType), ["document", "chapter"])
+    }
+
     func testSuccessfulResponseDecodeErrorsAreNotRetried() {
         XCTAssertFalse(OllamaServiceError.invalidResponse("Malformed content").isRetryable)
         XCTAssertFalse(OllamaServiceError.httpFailure(statusCode: 400, message: "Bad request").isRetryable)
