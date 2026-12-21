@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct LanguageModelsSettingsView: View {
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -13,7 +15,28 @@ struct LanguageModelsSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Language model provider") {
+                Toggle("Use Apple Foundation Models", isOn: $useFoundationModels)
+                Text("Foundation Models processes prompts and archive content on this Mac; no archive content leaves the machine. It requires macOS 26 or later, an M1-or-later Mac, and Apple Intelligence availability. Switching providers leaves existing content stored and visible; run analysis explicitly to generate new summaries with the selected provider.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                Label(
+                    LanguageModelProvider.foundationModelsAvailabilityMessage,
+                    systemImage: LanguageModelProvider.foundationModelsAvailable
+                        ? "checkmark.circle"
+                        : "exclamationmark.triangle"
+                )
+                .foregroundColor(LanguageModelProvider.foundationModelsAvailable ? .secondary : .orange)
+                .textSelection(.enabled)
+            }
+
             Section("Ollama") {
+                if useFoundationModels {
+                    Text("Ollama settings are retained for when you switch providers. Ollama is not used while Apple Foundation Models is selected.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
                 TextField("URL", text: $ollamaURL, prompt: Text("http://127.0.0.1:11434"))
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -78,7 +101,9 @@ struct LanguageModelsSettingsView: View {
         .formStyle(.grouped)
         .padding(24)
         .task {
-            await connect()
+            if !useFoundationModels {
+                await connect()
+            }
         }
     }
 

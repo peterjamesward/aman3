@@ -466,6 +466,7 @@ private final class ProductEditorModel: ObservableObject {
 
     func suggestChapterAbstract(
         _ id: UUID,
+        useFoundationModels: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -476,6 +477,7 @@ private final class ProductEditorModel: ObservableObject {
         await suggestAbstract(
             id: id,
             cards: chapter.contentCards,
+            useFoundationModels: useFoundationModels,
             baseURL: baseURL,
             model: model,
             contextTokenLimit: contextTokenLimit,
@@ -487,6 +489,7 @@ private final class ProductEditorModel: ObservableObject {
 
     func suggestSectionAbstract(
         _ id: UUID,
+        useFoundationModels: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -498,6 +501,7 @@ private final class ProductEditorModel: ObservableObject {
         await suggestAbstract(
             id: id,
             cards: section.contentCards,
+            useFoundationModels: useFoundationModels,
             baseURL: baseURL,
             model: model,
             contextTokenLimit: contextTokenLimit,
@@ -526,6 +530,7 @@ private final class ProductEditorModel: ObservableObject {
     private func suggestAbstract(
         id: UUID,
         cards: [ProductContentCard],
+        useFoundationModels: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -537,7 +542,7 @@ private final class ProductEditorModel: ObservableObject {
         suggestingAbstractIDs.insert(id)
         defer { suggestingAbstractIDs.remove(id) }
 
-        guard !model.isEmpty else {
+        guard useFoundationModels || !model.isEmpty else {
             abstractSuggestionErrors[id] = "Choose a model in Settings > Language models to suggest an abstract."
             return
         }
@@ -547,14 +552,21 @@ private final class ProductEditorModel: ObservableObject {
         }
 
         do {
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-            guard connection.models.contains(where: { $0.name == model }) else {
-                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+            let connection: OllamaConnection?
+            if useFoundationModels {
+                connection = nil
+            } else {
+                let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+                guard ollamaConnection.models.contains(where: { $0.name == model }) else {
+                    throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+                }
+                connection = ollamaConnection
             }
-            let generated = try await OllamaService.shared.generateProductAbstract(
+            let generated = try await TextGenerationService.generateProductAbstract(
                 cards: cards,
+                useFoundationModels: useFoundationModels,
                 model: model,
-                baseURL: connection.baseURL,
+                baseURL: connection?.baseURL,
                 contextTokenLimit: contextTokenLimit,
                 outputTokenLimit: outputTokenLimit
             )
@@ -674,6 +686,8 @@ struct ProductView: View {
     @State private var collapsedSectionIDs = Set<UUID>()
     @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
     @AppStorage("mystAuthorName") private var mySTAuthorName = ""
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -807,6 +821,7 @@ struct ProductView: View {
                                             suggestAbstract: {
                                                 await model.suggestChapterAbstract(
                                                     chapter.id,
+                                                    useFoundationModels: useFoundationModels,
                                                     baseURL: ollamaURL,
                                                     model: selectedModel,
                                                     contextTokenLimit: contextTokenLimit,
@@ -854,6 +869,7 @@ struct ProductView: View {
                                                         suggestAbstract: {
                                                             await model.suggestSectionAbstract(
                                                                 section.id,
+                                                                useFoundationModels: useFoundationModels,
                                                                 baseURL: ollamaURL,
                                                                 model: selectedModel,
                                                                 contextTokenLimit: contextTokenLimit,

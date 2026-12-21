@@ -67,6 +67,8 @@ struct OverviewView: View {
     let compactLayout: Bool
     let isVisible: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
@@ -76,6 +78,13 @@ struct OverviewView: View {
     @EnvironmentObject private var summaryQueue: SummaryQueueModel
 
     private let columns = [GridItem(.adaptive(minimum: 170), spacing: 16)]
+
+    private var activeLanguageModelIdentifier: String {
+        LanguageModelProvider.modelIdentifier(
+            useFoundationModels: useFoundationModels,
+            ollamaModel: ollamaSummarizationModel
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -128,6 +137,7 @@ struct OverviewView: View {
                                 summaryQueue.resume(
                                     baseURL: ollamaURL,
                                     model: ollamaSummarizationModel,
+                                    useFoundationModels: useFoundationModels,
                                     contextTokenLimit: ollamaContextTokenLimit,
                                     outputTokenLimit: ollamaOutputTokenLimit,
                                     forceRestart: true
@@ -138,6 +148,7 @@ struct OverviewView: View {
                             summaryQueue.resume(
                                 baseURL: ollamaURL,
                                 model: ollamaSummarizationModel,
+                                useFoundationModels: useFoundationModels,
                                 contextTokenLimit: ollamaContextTokenLimit,
                                 outputTokenLimit: ollamaOutputTokenLimit,
                                 forceRestart: true
@@ -159,22 +170,23 @@ struct OverviewView: View {
                     MetricCard(
                         title: "Items summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
-                        detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
+                        detail: activeLanguageModelIdentifier.isEmpty ? "Stored summaries" : "For the selected model",
                         symbol: "text.alignleft",
                         actionTitle: summaryQueue.isRunning
                             ? "Analyzing…"
-                            : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start analysis",
-                        actionHelp: ollamaSummarizationModel.isEmpty
+                            : activeLanguageModelIdentifier.isEmpty ? "Choose a model" : "Start analysis",
+                        actionHelp: activeLanguageModelIdentifier.isEmpty
                             ? "Choose a model in Settings > Language models first."
-                            : "Summarize items and extract knowledge entries with the selected Ollama model.",
+                            : "Summarize items and extract knowledge entries with the selected language model.",
                         actionDisabled: summaryQueue.isRunning || summaryQueue.remainingRequests == 0
                     ) {
-                        if ollamaSummarizationModel.isEmpty {
+                        if activeLanguageModelIdentifier.isEmpty {
                             NotificationCenter.default.post(name: .showLanguageModelSettings, object: nil)
                         } else {
                             summaryQueue.resume(
                                 baseURL: ollamaURL,
                                 model: ollamaSummarizationModel,
+                                useFoundationModels: useFoundationModels,
                                 contextTokenLimit: ollamaContextTokenLimit,
                                 outputTokenLimit: ollamaOutputTokenLimit,
                                 forceRestart: true
@@ -251,21 +263,21 @@ struct OverviewView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .task {
-            await indexModel.refresh(model: ollamaSummarizationModel)
+            await indexModel.refresh(model: activeLanguageModelIdentifier)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: activeLanguageModelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: activeLanguageModelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: activeLanguageModelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .productsDidChange)) { _ in
@@ -273,7 +285,10 @@ struct OverviewView: View {
             Task { await indexModel.refreshStorageUsage() }
         }
         .onChange(of: ollamaSummarizationModel) { _ in
-            Task { await indexModel.refresh(model: ollamaSummarizationModel) }
+            Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
+        }
+        .onChange(of: useFoundationModels) { _ in
+            Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
         }
         .onChange(of: isVisible) { isVisible in
             if isVisible {

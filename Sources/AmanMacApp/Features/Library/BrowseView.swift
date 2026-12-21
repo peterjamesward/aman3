@@ -26,9 +26,18 @@ struct BrowseView: View {
     @AppStorage("pageDetailTab") private var previewTab = PageDetailTab.image
     @AppStorage("browsePagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("browsePagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaSummarizationModel")
     private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
     private let splitDividerWidth: CGFloat = 8
+
+    private var activeSummaryModel: String {
+        LanguageModelProvider.modelIdentifier(
+            useFoundationModels: useFoundationModels,
+            ollamaModel: selectedSummaryModel
+        )
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -53,7 +62,7 @@ struct BrowseView: View {
         }
         .onChange(of: model.selectedCollectionID) { albumID in
             Task {
-                await model.loadPhotos(in: albumID, model: selectedSummaryModel)
+                await model.loadPhotos(in: albumID, model: activeSummaryModel)
             }
         }
 
@@ -70,7 +79,7 @@ struct BrowseView: View {
                 model.searchPages(model.activeSearchQuery, matching: termMode)
             }
         }
-        .onChange(of: selectedSummaryModel) { _ in
+        .onChange(of: activeSummaryModel) { _ in
             refreshLibrary()
         }
         .onChange(of: model.selectedPhotoID) { _ in
@@ -437,7 +446,7 @@ struct BrowseView: View {
 
     private func refreshLibrary() {
         Task {
-            await model.refresh(model: selectedSummaryModel)
+            await model.refresh(model: activeSummaryModel)
             if !model.activeSearchQuery.isEmpty {
                 model.searchPages(model.activeSearchQuery, matching: model.activeSearchTermMode)
             }

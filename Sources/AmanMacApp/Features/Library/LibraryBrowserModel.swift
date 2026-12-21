@@ -94,8 +94,8 @@ final class LibraryBrowserModel: ObservableObject {
             let result = try await Task.detached(priority: .userInitiated) {
                 let store = try OCRIndexStore()
                 let photos = try store.photos(inCollectionIdentifier: collectionID)
-                let summary = isAlbum && !model.isEmpty
-                    ? try store.albumSummary(for: collectionID, model: model)
+                let summary = isAlbum
+                    ? try store.albumSummary(for: collectionID)
                     : nil
                 return (photos, summary)
             }.value

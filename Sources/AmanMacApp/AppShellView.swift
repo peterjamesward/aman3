@@ -40,8 +40,10 @@ struct AppShellView: View {
     @State private var knowledgeBaseSearchQuery: String
     @State private var knowledgeBaseSearchRequestID = 0
     @AppStorage("searchTermMode") private var searchTermMode = SearchTermMode.all
-    @State private var didCheckOllamaAtLaunch = false
+    @State private var didInitializeLanguageModelAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
     @AppStorage("compactLayout") private var isCompactLayout = false
     @AppStorage("showSampleActivity") private var showSampleActivity = true
@@ -368,17 +370,37 @@ struct AppShellView: View {
             applyNavigation(request.destination)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
-            resumeSummaryQueue()
+            if useFoundationModels {
+                refreshSummaryQueueCount()
+            } else {
+                resumeSummaryQueue()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryConfigurationDidChange)) { _ in
-            resumeSummaryQueue(forceRestart: true)
+            if useFoundationModels {
+                refreshSummaryQueueCount()
+            } else {
+                resumeSummaryQueue(forceRestart: true)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .showLanguageModelSettings)) { _ in
             settingsSelectedSection = "languageModels"
             openSettingsWindow()
         }
         .onChange(of: ollamaSummarizationModel) { _ in
-            resumeSummaryQueue(forceRestart: true)
+            if useFoundationModels {
+                refreshSummaryQueueCount()
+            } else {
+                resumeSummaryQueue(forceRestart: true)
+            }
+        }
+        .onChange(of: useFoundationModels) { _ in
+            Task {
+                await summaryQueue.stopAndWait(clearProblem: true)
+                await summaryQueue.refreshRemaining(
+                    model: activeLanguageModelIdentifier.isEmpty ? nil : activeLanguageModelIdentifier
+                )
+            }
         }
         .task {
             restoreSavedContentCards()
@@ -386,7 +408,7 @@ struct AppShellView: View {
             restoreOpenContentCard()
             didInitializeNavigationHistory = true
             recordCurrentNavigation()
-            await checkOllamaAtLaunch()
+            await checkLanguageModelAtLaunch()
         }
         .task(id: workspace.id) {
             await researchNotesCatalog.load(workspaceID: workspace.id)
@@ -636,9 +658,14 @@ struct AppShellView: View {
         selection = .search
     }
 
-    private func checkOllamaAtLaunch() async {
-        guard !didCheckOllamaAtLaunch else { return }
-        didCheckOllamaAtLaunch = true
+    private func checkLanguageModelAtLaunch() async {
+        guard !didInitializeLanguageModelAtLaunch else { return }
+        didInitializeLanguageModelAtLaunch = true
+
+        guard !useFoundationModels else {
+            refreshSummaryQueueCount()
+            return
+        }
 
         do {
             let connection = try await OllamaService.shared.connectOrStart(preferredURL: ollamaURL)
@@ -661,9 +688,24 @@ struct AppShellView: View {
             ollamaStartupProblem = error.localizedDescription
             settingsSelectedSection = "languageModels"
             await summaryQueue.refreshRemaining(
-                model: ollamaSummarizationModel.isEmpty ? nil : ollamaSummarizationModel
+                model: activeLanguageModelIdentifier.isEmpty ? nil : activeLanguageModelIdentifier
             )
             openSettingsWindow()
+        }
+    }
+
+    private var activeLanguageModelIdentifier: String {
+        LanguageModelProvider.modelIdentifier(
+            useFoundationModels: useFoundationModels,
+            ollamaModel: ollamaSummarizationModel
+        )
+    }
+
+    private func refreshSummaryQueueCount() {
+        Task {
+            await summaryQueue.refreshRemaining(
+                model: activeLanguageModelIdentifier.isEmpty ? nil : activeLanguageModelIdentifier
+            )
         }
     }
 
@@ -671,6 +713,7 @@ struct AppShellView: View {
         summaryQueue.resume(
             baseURL: ollamaURL,
             model: ollamaSummarizationModel,
+            useFoundationModels: useFoundationModels,
             contextTokenLimit: ollamaContextTokenLimit,
             outputTokenLimit: ollamaOutputTokenLimit,
             forceRestart: forceRestart

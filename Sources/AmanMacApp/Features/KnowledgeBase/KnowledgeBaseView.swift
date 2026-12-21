@@ -368,6 +368,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
     func load(
         entry: KnowledgeBaseEntry,
         sourceSignature: String,
+        useFoundationModels: Bool,
         baseURL: String,
         model: String,
         contextTokenLimit: Int,
@@ -376,7 +377,6 @@ private final class KnowledgeFactsViewModel: ObservableObject {
         generation += 1
         let currentGeneration = generation
         isLoading = true
-        facts = nil
         errorMessage = nil
         defer {
             if generation == currentGeneration {
@@ -384,17 +384,21 @@ private final class KnowledgeFactsViewModel: ObservableObject {
             }
         }
 
-        guard !model.isEmpty else {
+        guard useFoundationModels || !model.isEmpty else {
             errorMessage = "Choose a model in Settings > Language models to generate facts."
             return
         }
 
         do {
+            let modelIdentifier = LanguageModelProvider.modelIdentifier(
+                useFoundationModels: useFoundationModels,
+                ollamaModel: model
+            )
             let cachedFacts = try await Task.detached(priority: .utility) {
                 try OCRIndexStore().cachedKnowledgeFacts(
                     for: entry.id,
                     sourceSignature: sourceSignature,
-                    model: model
+                    model: modelIdentifier
                 )
             }.value
             guard !Task.isCancelled, generation == currentGeneration else { return }
@@ -404,15 +408,22 @@ private final class KnowledgeFactsViewModel: ObservableObject {
                 return
             }
 
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-            guard !Task.isCancelled, generation == currentGeneration else { return }
-            guard connection.models.contains(where: { $0.name == model }) else {
-                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+            let connection: OllamaConnection?
+            if useFoundationModels {
+                connection = nil
+            } else {
+                let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+                guard !Task.isCancelled, generation == currentGeneration else { return }
+                guard ollamaConnection.models.contains(where: { $0.name == model }) else {
+                    throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
+                }
+                connection = ollamaConnection
             }
-            let generatedFacts = try await OllamaService.shared.generateKnowledgeFacts(
+            let generatedFacts = try await TextGenerationService.generateKnowledgeFacts(
                 for: entry,
+                useFoundationModels: useFoundationModels,
                 model: model,
-                baseURL: connection.baseURL,
+                baseURL: connection?.baseURL,
                 contextTokenLimit: contextTokenLimit,
                 outputTokenLimit: outputTokenLimit
             )
@@ -422,7 +433,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
                     generatedFacts,
                     for: entry.id,
                     sourceSignature: sourceSignature,
-                    model: model
+                    model: modelIdentifier
                 )
             }.value
             facts = generatedFacts
@@ -438,6 +449,8 @@ private struct KnowledgeFactsPane: View {
     let entry: KnowledgeBaseEntry
 
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -450,34 +463,39 @@ private struct KnowledgeFactsPane: View {
         KnowledgeFactsSource.signature(for: entry)
     }
 
+    private var activeLanguageModelIdentifier: String {
+        LanguageModelProvider.modelIdentifier(
+            useFoundationModels: useFoundationModels,
+            ollamaModel: selectedModel
+        )
+    }
+
     private var requestID: String {
-        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(selectedModel)|\(retryCount)"
+        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(activeLanguageModelIdentifier)|\(retryCount)"
     }
 
     var body: some View {
         Group {
             if model.isLoading {
-                VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
                     ProgressView()
                     Text("Building facts from \(entry.citations.count.formatted()) cited items…")
                         .foregroundStyle(.secondary)
-                }
-            } else if let facts = model.facts {
-                let card = ContentCard.knowledgeBase(entry: entry, facts: facts)
-                ContentCardView(
-                    card: card,
-                    contentPadding: 8,
-                    showsCardDetails: false,
-                    showsCitationSummary: false
-                ) {
-                    ScrollView {
-                        MarkdownAnswerView(markdown: card.displayContent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(14)
+                    if let facts = model.facts {
+                        factsContent(facts)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .markdownOutputSurface()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let facts = model.facts {
+                VStack(spacing: 0) {
+                    if let errorMessage = model.errorMessage {
+                        Label("Could not generate with the selected provider: \(errorMessage)", systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(12)
+                    }
+                    factsContent(facts)
                 }
             } else if let errorMessage = model.errorMessage {
                 VStack(spacing: 12) {
@@ -512,11 +530,32 @@ private struct KnowledgeFactsPane: View {
             await model.load(
                 entry: entry,
                 sourceSignature: sourceSignature,
+                useFoundationModels: useFoundationModels,
                 baseURL: ollamaURL,
                 model: selectedModel,
                 contextTokenLimit: contextTokenLimit,
                 outputTokenLimit: outputTokenLimit
             )
+        }
+    }
+
+    @ViewBuilder
+    private func factsContent(_ facts: String) -> some View {
+        let card = ContentCard.knowledgeBase(entry: entry, facts: facts)
+        ContentCardView(
+            card: card,
+            contentPadding: 8,
+            showsCardDetails: false,
+            showsCitationSummary: false
+        ) {
+            ScrollView {
+                MarkdownAnswerView(markdown: card.displayContent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(14)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .markdownOutputSurface()
         }
     }
 }

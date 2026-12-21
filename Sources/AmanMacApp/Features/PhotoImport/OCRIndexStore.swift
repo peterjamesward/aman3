@@ -484,7 +484,10 @@ final class OCRIndexStore {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
-    func nextPageNeedingKnowledgeExtraction(model: String) throws -> OCRSearchDocument? {
+    func nextPageNeedingKnowledgeExtraction(
+        model: String,
+        skipping: Int = 0
+    ) throws -> OCRSearchDocument? {
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
             FROM photos p
@@ -494,11 +497,12 @@ final class OCRIndexStore {
                 OR COALESCE(p.knowledge_prompt_version, 0) != ?
               )
             ORDER BY p.imported_at, p.hierarchy_json, p.album_position
-            LIMIT 1
+            LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.knowledgePromptVersion))
+        sqlite3_bind_int64(statement, 3, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return try readDocument(statement, startingAt: 0)
     }
@@ -733,7 +737,10 @@ final class OCRIndexStore {
         return pageCount + Int(sqlite3_column_int64(albumStatement, 0))
     }
 
-    func nextPageNeedingSummary(model: String) throws -> OCRSearchDocument? {
+    func nextPageNeedingSummary(
+        model: String,
+        skipping: Int = 0
+    ) throws -> OCRSearchDocument? {
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
             FROM photos p
@@ -744,11 +751,12 @@ final class OCRIndexStore {
                 OR COALESCE(p.summary_prompt_version, 0) != ?
               )
             ORDER BY p.imported_at, p.hierarchy_json, p.album_position
-            LIMIT 1
+            LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
+        sqlite3_bind_int64(statement, 3, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return try readDocument(statement, startingAt: 0)
     }
@@ -791,7 +799,10 @@ final class OCRIndexStore {
 
     static let albumSummaryPromptVersion = 1
 
-    func nextAlbumNeedingSummary(model: String) throws -> OCRAlbum? {
+    func nextAlbumNeedingSummary(
+        model: String,
+        skipping: Int = 0
+    ) throws -> OCRAlbum? {
         let statement = try prepare("""
             SELECT p.album_identifier
             FROM photos p
@@ -809,13 +820,14 @@ final class OCRIndexStore {
                   AND s.prompt_version = ?
             )
             ORDER BY MIN(p.imported_at), p.album_identifier
-            LIMIT 1
+            LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
         bind(model, to: statement, at: 3)
         sqlite3_bind_int64(statement, 4, Int64(Self.albumSummaryPromptVersion))
+        sqlite3_bind_int64(statement, 5, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         let albumID = columnText(statement, 0)
         let pages = try photos(inCollectionIdentifier: albumID).filter {
@@ -847,18 +859,25 @@ final class OCRIndexStore {
         return sqlite3_changes(database) > 0
     }
 
-    func albumSummary(for albumIdentifier: String, model: String) throws -> String? {
+    func albumSummary(for albumIdentifier: String, model: String? = nil) throws -> String? {
+        let modelClause = model == nil ? "" : "AND summary_model = ?"
         let statement = try prepare("""
             SELECT summary_text
             FROM album_summaries
             WHERE album_identifier = ?
-              AND summary_model = ?
+              \(modelClause)
               AND prompt_version = ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(albumIdentifier, to: statement, at: 1)
-        bind(model, to: statement, at: 2)
-        sqlite3_bind_int64(statement, 3, Int64(Self.albumSummaryPromptVersion))
+        let promptVersionIndex: Int32
+        if let model {
+            bind(model, to: statement, at: 2)
+            promptVersionIndex = 3
+        } else {
+            promptVersionIndex = 2
+        }
+        sqlite3_bind_int64(statement, promptVersionIndex, Int64(Self.albumSummaryPromptVersion))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return columnText(statement, 0)
     }

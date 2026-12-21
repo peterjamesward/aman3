@@ -35,6 +35,8 @@ struct SearchView: View {
     @AppStorage("seekAskPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("seekAskPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -646,6 +648,7 @@ struct SearchView: View {
             question,
             using: filteredResults.map(\.document),
             draftingInstructions: selectedDraftingStyle?.instructions ?? "",
+            useFoundationModels: useFoundationModels,
             baseURL: ollamaURL,
             model: selectedModel,
             contextTokenLimit: contextTokenLimit,

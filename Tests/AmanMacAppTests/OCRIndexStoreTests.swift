@@ -598,6 +598,71 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
     }
 
+    func testProviderSwitchKeepsExistingSummariesAndMakesThemAvailable() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-provider-switch-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let page = makeDocument(asset: "asset-1", position: 0, text: "A historical record.")
+        try store.upsert(page)
+        XCTAssertTrue(try store.saveSummary(
+            for: page.id,
+            title: "Historical record",
+            summary: "The record remains available.",
+            model: "ollama-model"
+        ))
+        XCTAssertTrue(try store.saveAlbumSummary(
+            for: "album-1",
+            summary: "The prior folder summary remains available.",
+            model: "ollama-model"
+        ))
+
+        XCTAssertEqual(
+            try store.pendingSummaryCount(model: LanguageModelProvider.foundationModelIdentifier),
+            2
+        )
+        let storedPage = try XCTUnwrap(store.photo(withIdentifier: page.id))
+        XCTAssertEqual(storedPage.summaryTitle, "Historical record")
+        XCTAssertEqual(storedPage.summaryText, "The record remains available.")
+        XCTAssertEqual(
+            try store.albumSummary(for: "album-1"),
+            "The prior folder summary remains available."
+        )
+    }
+
+    func testQueueCanSkipIndividualFailedItemsWithoutLosingOrdering() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-queue-skipping-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let pages = (0..<3).map {
+            makeDocument(asset: "asset-\($0)", position: $0, text: "Page \($0) has OCR.")
+        }
+        for page in pages {
+            try store.upsert(page)
+        }
+
+        XCTAssertEqual(try store.nextPageNeedingSummary(model: "test-model")?.id, pages[0].id)
+        XCTAssertEqual(
+            try store.nextPageNeedingSummary(model: "test-model", skipping: 1)?.id,
+            pages[1].id
+        )
+
+        for page in pages {
+            XCTAssertTrue(try store.saveSummary(
+                for: page.id,
+                title: "Page",
+                summary: page.text,
+                model: "test-model"
+            ))
+        }
+        XCTAssertEqual(try store.nextPageNeedingKnowledgeExtraction(model: "test-model")?.id, pages[0].id)
+        XCTAssertEqual(
+            try store.nextPageNeedingKnowledgeExtraction(model: "test-model", skipping: 1)?.id,
+            pages[1].id
+        )
+    }
+
     private func makeDocument(
         asset: String,
         position: Int,

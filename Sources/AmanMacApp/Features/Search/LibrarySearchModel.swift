@@ -115,6 +115,7 @@ final class LibrarySearchModel: ObservableObject {
         _ question: String,
         using pages: [OCRSearchDocument],
         draftingInstructions: String,
+        useFoundationModels: Bool,
         baseURL: String,
         model modelName: String,
         contextTokenLimit: Int,
@@ -137,23 +138,30 @@ final class LibrarySearchModel: ObservableObject {
             }
 
             do {
-                guard !modelName.isEmpty else {
+                guard useFoundationModels || !modelName.isEmpty else {
                     throw OllamaServiceError.invalidResponse(
                         "Choose a text-generation model in Settings > Language models."
                     )
                 }
-                let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-                guard connection.models.contains(where: { $0.name == modelName }) else {
-                    throw OllamaServiceError.invalidResponse(
-                        "The selected model “\(modelName)” is not available."
-                    )
+                let connection: OllamaConnection?
+                if useFoundationModels {
+                    connection = nil
+                } else {
+                    let ollamaConnection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
+                    guard ollamaConnection.models.contains(where: { $0.name == modelName }) else {
+                        throw OllamaServiceError.invalidResponse(
+                            "The selected model “\(modelName)” is not available."
+                        )
+                    }
+                    connection = ollamaConnection
                 }
-                let response = try await OllamaService.shared.answerQuestion(
+                let response = try await TextGenerationService.answerQuestion(
                     question,
                     using: pages,
                     draftingInstructions: draftingInstructions,
+                    useFoundationModels: useFoundationModels,
                     model: modelName,
-                    baseURL: connection.baseURL,
+                    baseURL: connection?.baseURL,
                     contextTokenLimit: contextTokenLimit,
                     outputTokenLimit: outputTokenLimit
                 )

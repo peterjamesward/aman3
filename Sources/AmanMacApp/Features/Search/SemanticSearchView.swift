@@ -20,6 +20,8 @@ struct SemanticSearchView: View {
     @State private var selectedCitationID: String?
     @AppStorage("semanticSearchPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("semanticSearchPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
+    @AppStorage(LanguageModelProvider.foundationModelsPreferenceKey)
+    private var useFoundationModels = false
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -309,6 +311,7 @@ struct SemanticSearchView: View {
                 question,
                 using: result.sources,
                 draftingInstructions: semanticSearchDraftingInstructions,
+                useFoundationModels: useFoundationModels,
                 baseURL: ollamaURL,
                 model: selectedModel,
                 contextTokenLimit: contextTokenLimit,

@@ -146,8 +146,6 @@ struct PageDetailView: View {
     @FocusState private var isImageNoteFieldFocused: Bool
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     private let maximumZoomScale: CGFloat = 8
 
@@ -565,8 +563,7 @@ struct PageDetailView: View {
     }
 
     private var hasCurrentSummary: Bool {
-        page.summaryModel == selectedSummaryModel
-            && page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
+        page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
             && page.summaryTitle != nil
             && page.summaryText != nil
     }
