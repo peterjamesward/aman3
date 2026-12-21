@@ -20,7 +20,6 @@ struct SemanticSearchView: View {
     @State private var selectedCitationID: String?
     @AppStorage("semanticSearchPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("semanticSearchPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
-    @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
     @AppStorage("ollamaURL") private var ollamaURL = ""
     @AppStorage("ollamaSummarizationModel")
     private var selectedModel = OllamaModel.preferredSummarizationModelName
@@ -272,10 +271,9 @@ struct SemanticSearchView: View {
         )
     }
 
-    private var selectedDraftingStyle: DraftingStyle? {
-        draftingStyleStore.styles.first(where: { $0.id.uuidString == selectedDraftingStyleID })
-            ?? draftingStyleStore.styles.first(where: { $0.name == "Default" })
-            ?? draftingStyleStore.styles.first
+    private var semanticSearchDraftingInstructions: String {
+        draftingStyleStore.styles.first(where: { $0.name == "Default" })?.instructions
+            ?? DraftingStyle.defaultStyle.instructions
     }
 
     private var visibleRestoredCard: ContentCard? {
@@ -310,7 +308,7 @@ struct SemanticSearchView: View {
             answerModel.ask(
                 question,
                 using: result.sources,
-                draftingInstructions: selectedDraftingStyle?.instructions ?? "",
+                draftingInstructions: semanticSearchDraftingInstructions,
                 baseURL: ollamaURL,
                 model: selectedModel,
                 contextTokenLimit: contextTokenLimit,

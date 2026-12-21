@@ -118,11 +118,7 @@ struct ImageViewerWindow: View {
             await pageTask
             await noteTask
             if let note = researchNoteModel.note {
-                researchNotesCatalog.setHasNote(
-                    true,
-                    photoID: note.photoID,
-                    in: note.workspaceID
-                )
+                researchNotesCatalog.setNote(note)
             }
         }
         .onChange(of: request) { request in
@@ -138,11 +134,7 @@ struct ImageViewerWindow: View {
                     let note = researchNoteModel.note
                     await researchNoteModel.deleteNote()
                     if let note, researchNoteModel.note == nil {
-                        researchNotesCatalog.setHasNote(
-                            false,
-                            photoID: note.photoID,
-                            in: note.workspaceID
-                        )
+                        researchNotesCatalog.removeNote(photoID: note.photoID, in: note.workspaceID)
                         showsResearchNote = false
                     }
                 }
@@ -224,6 +216,13 @@ struct ImageViewerWindow: View {
                     }
                     .onChange(of: researchNoteModel.markdown) { _ in
                         researchNoteModel.saveDraft()
+                        if let note = researchNoteModel.note {
+                            researchNotesCatalog.updateNoteContent(
+                                researchNoteModel.markdown,
+                                photoID: note.photoID,
+                                in: note.workspaceID
+                            )
+                        }
                     }
             } else if let errorMessage = researchNoteModel.errorMessage {
                 Text(errorMessage)
@@ -269,11 +268,7 @@ struct ImageViewerWindow: View {
         Task {
             await researchNoteModel.createNote()
             if let note = researchNoteModel.note {
-                researchNotesCatalog.setHasNote(
-                    true,
-                    photoID: note.photoID,
-                    in: note.workspaceID
-                )
+                researchNotesCatalog.setNote(note)
             }
         }
     }

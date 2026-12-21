@@ -78,8 +78,11 @@ struct PhotoListRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if let researchWorkspaceID,
-               researchNotesCatalog.hasNote(photoID: page.id, in: researchWorkspaceID) {
-                ResearchNoteBadge()
+               let noteContent = researchNotesCatalog.noteContent(
+                   photoID: page.id,
+                   in: researchWorkspaceID
+               ) {
+                ResearchNoteBadge(noteContent: noteContent)
             }
 
             if isCited {

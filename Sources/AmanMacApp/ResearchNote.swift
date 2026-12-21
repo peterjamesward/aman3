@@ -27,13 +27,17 @@ extension EnvironmentValues {
 
 @MainActor
 final class ResearchNotesCatalog: ObservableObject {
-    @Published private var photoIDsByWorkspace: [UUID: Set<String>] = [:]
+    @Published private var noteContentByPhotoByWorkspace: [UUID: [String: String]] = [:]
     @Published private var loadErrors: [UUID: String] = [:]
 
     private var mutationVersions: [UUID: Int] = [:]
 
     func hasNote(photoID: String, in workspaceID: UUID) -> Bool {
-        photoIDsByWorkspace[workspaceID]?.contains(photoID) == true
+        noteContent(photoID: photoID, in: workspaceID) != nil
+    }
+
+    func noteContent(photoID: String, in workspaceID: UUID) -> String? {
+        noteContentByPhotoByWorkspace[workspaceID]?[photoID]
     }
 
     func loadError(for workspaceID: UUID) -> String? {
@@ -47,7 +51,9 @@ final class ResearchNotesCatalog: ObservableObject {
                 try OCRIndexStore().researchNotes(workspaceID: workspaceID)
             }.value
             guard mutationVersions[workspaceID, default: 0] == version else { return }
-            photoIDsByWorkspace[workspaceID] = Set(notes.map(\.photoID))
+            noteContentByPhotoByWorkspace[workspaceID] = Dictionary(
+                uniqueKeysWithValues: notes.map { ($0.photoID, $0.markdown) }
+            )
             loadErrors.removeValue(forKey: workspaceID)
         } catch {
             guard mutationVersions[workspaceID, default: 0] == version else { return }
@@ -55,19 +61,35 @@ final class ResearchNotesCatalog: ObservableObject {
         }
     }
 
-    func setHasNote(_ hasNote: Bool, photoID: String, in workspaceID: UUID) {
+    func setNote(_ note: ResearchNote) {
+        let workspaceID = note.workspaceID
         mutationVersions[workspaceID, default: 0] += 1
-        var photoIDs = photoIDsByWorkspace[workspaceID, default: []]
-        if hasNote {
-            photoIDs.insert(photoID)
-        } else {
-            photoIDs.remove(photoID)
+        var noteContent = noteContentByPhotoByWorkspace[workspaceID, default: [:]]
+        noteContent[note.photoID] = note.markdown
+        noteContentByPhotoByWorkspace[workspaceID] = noteContent
+    }
+
+    func updateNoteContent(_ markdown: String, photoID: String, in workspaceID: UUID) {
+        guard var noteContent = noteContentByPhotoByWorkspace[workspaceID],
+              noteContent[photoID] != nil else {
+            return
         }
-        photoIDsByWorkspace[workspaceID] = photoIDs
+        mutationVersions[workspaceID, default: 0] += 1
+        noteContent[photoID] = markdown
+        noteContentByPhotoByWorkspace[workspaceID] = noteContent
+    }
+
+    func removeNote(photoID: String, in workspaceID: UUID) {
+        mutationVersions[workspaceID, default: 0] += 1
+        var noteContent = noteContentByPhotoByWorkspace[workspaceID, default: [:]]
+        noteContent.removeValue(forKey: photoID)
+        noteContentByPhotoByWorkspace[workspaceID] = noteContent
     }
 }
 
 struct ResearchNoteBadge: View {
+    let noteContent: String
+
     var body: some View {
         Image(systemName: "note.text")
             .font(.system(size: 12, weight: .semibold))
@@ -75,7 +97,7 @@ struct ResearchNoteBadge: View {
             .frame(width: 26, height: 26)
             .background(Color.black.opacity(0.55), in: Circle())
             .accessibilityLabel("Research note")
-            .help("Has a research note in this research window")
+            .help(noteContent.isEmpty ? "Empty research note" : noteContent)
     }
 }
 

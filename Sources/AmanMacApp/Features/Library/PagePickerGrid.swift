@@ -149,9 +149,10 @@ struct PagePickerGrid: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(pages) { page in
                     let isSelected = selectedPageID == page.id
-                    let hasResearchNote = researchWorkspaceID.map {
-                        researchNotesCatalog.hasNote(photoID: page.id, in: $0)
-                    } ?? false
+                    let researchNote = researchWorkspaceID.flatMap {
+                        researchNotesCatalog.noteContent(photoID: page.id, in: $0)
+                    }
+                    let hasResearchNote = researchNote != nil
                     let hasCitedPage = citedPageIDs.contains(page.id) && onOpenCitedPage != nil
                     ZStack(alignment: .topTrailing) {
                         Button {
@@ -170,8 +171,8 @@ struct PagePickerGrid: View {
 
                         if hasResearchNote || hasCitedPage {
                             HStack(spacing: 4) {
-                                if hasResearchNote {
-                                    ResearchNoteBadge()
+                                if let researchNote {
+                                    ResearchNoteBadge(noteContent: researchNote)
                                 }
                                 if let onOpenCitedPage, hasCitedPage {
                                     Button {
