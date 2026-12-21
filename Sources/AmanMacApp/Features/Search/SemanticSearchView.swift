@@ -13,7 +13,7 @@ struct SemanticSearchView: View {
     @State private var activeQuestion = ""
     @State private var lastOpenedCardRouteID: UUID?
     @State private var restoredCard: ContentCard?
-    @State private var restoredCitedPages: [OllamaQuestionAnswer.CitedPage] = []
+    @State private var restoredCitedPages: [QuestionAnswer.CitedPage] = []
     @State private var restoredCitationError: String?
     @State private var isLoadingRestoredCitations = false
     @State private var didSearch = false
@@ -21,11 +21,6 @@ struct SemanticSearchView: View {
     @AppStorage("semanticSearchPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("semanticSearchPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
 
     var body: some View {
         GeometryReader { geometry in
@@ -310,11 +305,7 @@ struct SemanticSearchView: View {
             answerModel.ask(
                 question,
                 using: result.sources,
-                draftingInstructions: selectedDraftingStyle?.instructions ?? "",
-                baseURL: ollamaURL,
-                model: selectedModel,
-                contextTokenLimit: contextTokenLimit,
-                outputTokenLimit: outputTokenLimit
+                draftingInstructions: selectedDraftingStyle?.instructions ?? ""
             )
         }
     }

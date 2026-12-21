@@ -127,6 +127,7 @@ struct PageDetailView: View {
     let showsPreviewTabs: Bool
     let showsPreviewPicker: Bool
     let opensImageOnDoubleClick: Bool
+    let onImageDoubleClick: (() -> Void)?
 
     @StateObject private var imageModel = PhotoAssetImageModel()
     @Environment(\.navigateToImagePage) private var navigateToImagePage
@@ -146,8 +147,6 @@ struct PageDetailView: View {
     @FocusState private var isImageNoteFieldFocused: Bool
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
 
     private let maximumZoomScale: CGFloat = 8
 
@@ -158,7 +157,8 @@ struct PageDetailView: View {
         showsPreviewTabs: Bool = true,
         showsPreviewPicker: Bool = true,
         selectedTab: Binding<PageDetailTab>? = nil,
-        opensImageOnDoubleClick: Bool = false
+        opensImageOnDoubleClick: Bool = false,
+        onImageDoubleClick: (() -> Void)? = nil
     ) {
         self.page = page
         self.searchQuery = searchQuery
@@ -166,6 +166,7 @@ struct PageDetailView: View {
         self.showsPreviewTabs = showsPreviewTabs
         self.showsPreviewPicker = showsPreviewPicker
         self.opensImageOnDoubleClick = opensImageOnDoubleClick
+        self.onImageDoubleClick = onImageDoubleClick
         selectedTabBinding = selectedTab
     }
 
@@ -333,6 +334,10 @@ struct PageDetailView: View {
                 .simultaneousGesture(
                     TapGesture(count: 2)
                         .onEnded {
+                            if let onImageDoubleClick {
+                                onImageDoubleClick()
+                                return
+                            }
                             guard opensImageOnDoubleClick else { return }
                             openImageAccordingToPreference()
                         }
@@ -565,7 +570,7 @@ struct PageDetailView: View {
     }
 
     private var hasCurrentSummary: Bool {
-        page.summaryModel == selectedSummaryModel
+        page.summaryModel == FoundationModelService.modelIdentifier
             && page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
             && page.summaryTitle != nil
             && page.summaryText != nil

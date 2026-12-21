@@ -46,7 +46,6 @@ struct AmanMacApp: App {
                 }
                 .keyboardShortcut("0", modifiers: .command)
             }
-            PhotoImportCommands()
             ResearchWorkspaceCommands(store: workspaceStore)
         }
         .windowToolbarStyle(.unified)

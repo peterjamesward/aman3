@@ -136,7 +136,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: "1.0")
-                    LabeledContent("Platform", value: "macOS 13 or later")
+                    LabeledContent("Platform", value: "macOS 26 or later")
                 }
             }
             .formStyle(.grouped)

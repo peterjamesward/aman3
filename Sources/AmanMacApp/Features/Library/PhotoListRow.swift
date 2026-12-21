@@ -12,8 +12,6 @@ struct PhotoListRow: View {
     var isCited = false
     var previewSearchQuery = ""
     var contentCard: ContentCard?
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedSummaryModel = OllamaModel.preferredSummarizationModelName
     @State private var isCitationBadgeHovered = false
     @State private var isPreviewHovered = false
     @State private var isPreviewPresented = false
@@ -131,7 +129,7 @@ struct PhotoListRow: View {
     }
 
     private var hasCurrentSummary: Bool {
-        page.summaryModel == selectedSummaryModel
+        page.summaryModel == FoundationModelService.modelIdentifier
             && page.summaryPromptVersion == OCRIndexStore.summaryPromptVersion
             && page.summaryTitle != nil
             && page.summaryText != nil

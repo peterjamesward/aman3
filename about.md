@@ -30,7 +30,7 @@ Export creates a MyST book project containing the Markdown, project configuratio
 
 ## Language models and privacy
 
-Ollama provides the language-model service for page and album summaries, knowledge extraction, question answering, sourced facts, and suggested document abstracts. Aman prefers `deepseek-v4.1-flash:cloud` when available; otherwise, it can use an installed local Ollama model. With a local model, analysis stays on the Mac. DeepSeek is a cloud model, so using it sends OCR text to its remote host; choose a local model when keeping analysis on-device is important.
+Apple Foundation Models runs page and album summaries, question answering, knowledge extraction, sourced facts, and suggested document abstracts on-device. A supported Apple silicon Mac (M1 or later) with Apple Intelligence available is required. OCR and prompts are not sent to a remote language-model service. Aman bounds long inputs to fit the system model's smaller context window, and question answering uses a limited number of short source excerpts.
 
 ## Credits
 

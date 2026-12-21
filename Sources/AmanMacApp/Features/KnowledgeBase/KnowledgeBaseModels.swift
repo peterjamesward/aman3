@@ -110,7 +110,7 @@ enum KnowledgeEntityName {
     }
 }
 
-struct OllamaKnowledgeEntity: Codable, Hashable, Sendable {
+struct KnowledgeEntity: Codable, Hashable, Sendable {
     let title: String
     let type: KnowledgeEntityType
     let observedType: String
@@ -120,6 +120,18 @@ struct OllamaKnowledgeEntity: Codable, Hashable, Sendable {
         self.type = type
         self.observedType = KnowledgeEntityType.observedType(from: observedType ?? type.rawValue)
             ?? type.rawValue
+    }
+
+    static func normalized(title: String, type: String) -> KnowledgeEntity? {
+        guard let observedType = KnowledgeEntityType.observedType(from: type),
+              let name = KnowledgeEntityName.canonical(title) else {
+            return nil
+        }
+        return KnowledgeEntity(
+            title: String(name.title.prefix(150)),
+            type: KnowledgeEntityType.canonicalType(from: observedType),
+            observedType: observedType
+        )
     }
 }
 
@@ -164,32 +176,5 @@ enum KnowledgeFactsSource {
             """
         }
         .joined(separator: "\n\n")
-    }
-}
-
-enum OllamaKnowledgeExtraction {
-    private struct Payload: Decodable {
-        struct Entity: Decodable {
-            let title: String?
-            let name: String?
-            let type: String?
-        }
-
-        let entities: [Entity]
-    }
-
-    static func parse(_ content: String) throws -> [OllamaKnowledgeEntity] {
-        let payload = try JSONDecoder().decode(Payload.self, from: Data(content.utf8))
-        return payload.entities.compactMap { entity in
-            guard let rawTitle = entity.title ?? entity.name,
-                  let rawType = entity.type,
-                  let observedType = KnowledgeEntityType.observedType(from: rawType) else { return nil }
-            guard let name = KnowledgeEntityName.canonical(rawTitle) else { return nil }
-            return OllamaKnowledgeEntity(
-                title: String(name.title.prefix(150)),
-                type: KnowledgeEntityType.canonicalType(from: rawType),
-                observedType: observedType
-            )
-        }
     }
 }

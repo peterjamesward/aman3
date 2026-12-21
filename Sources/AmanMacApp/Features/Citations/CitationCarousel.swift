@@ -7,7 +7,7 @@ struct CitationCarousel: View {
     @AppStorage(ImageDoubleClickBehavior.storageKey)
     private var imageDoubleClickBehavior = ImageDoubleClickBehavior.newWindow.rawValue
 
-    let citations: [OllamaQuestionAnswer.CitedPage]
+    let citations: [QuestionAnswer.CitedPage]
     let selectedCitationID: String?
     let onSelect: (String) -> Void
 

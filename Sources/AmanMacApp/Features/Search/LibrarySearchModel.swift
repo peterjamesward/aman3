@@ -10,7 +10,7 @@ final class LibrarySearchModel: ObservableObject {
     @Published private(set) var activeTermMode: SearchTermMode = .all
     @Published private(set) var answerTitle = ""
     @Published private(set) var answer = ""
-    @Published private(set) var citedPages: [OllamaQuestionAnswer.CitedPage] = []
+    @Published private(set) var citedPages: [QuestionAnswer.CitedPage] = []
     @Published private(set) var isAsking = false
     @Published private(set) var askErrorMessage: String?
 
@@ -114,11 +114,7 @@ final class LibrarySearchModel: ObservableObject {
     func ask(
         _ question: String,
         using pages: [OCRSearchDocument],
-        draftingInstructions: String,
-        baseURL: String,
-        model modelName: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
+        draftingInstructions: String
     ) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !pages.isEmpty else { return }
@@ -137,25 +133,10 @@ final class LibrarySearchModel: ObservableObject {
             }
 
             do {
-                guard !modelName.isEmpty else {
-                    throw OllamaServiceError.invalidResponse(
-                        "Choose a text-generation model in Settings > Language models."
-                    )
-                }
-                let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-                guard connection.models.contains(where: { $0.name == modelName }) else {
-                    throw OllamaServiceError.invalidResponse(
-                        "The selected model “\(modelName)” is not available."
-                    )
-                }
-                let response = try await OllamaService.shared.answerQuestion(
+                let response = try await FoundationModelService.answerQuestion(
                     question,
                     using: pages,
-                    draftingInstructions: draftingInstructions,
-                    model: modelName,
-                    baseURL: connection.baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
+                    draftingInstructions: draftingInstructions
                 )
                 guard !Task.isCancelled, generation == askGeneration else { return }
                 answerTitle = response.title

@@ -40,18 +40,11 @@ struct AppShellView: View {
     @State private var knowledgeBaseSearchQuery: String
     @State private var knowledgeBaseSearchRequestID = 0
     @AppStorage("searchTermMode") private var searchTermMode = SearchTermMode.all
-    @State private var didCheckOllamaAtLaunch = false
+    @State private var didStartAnalysisAtLaunch = false
     @StateObject private var summaryQueue = SummaryQueueModel()
     @AppStorage("sortViewsAlphabetically") private var isAlphabetical = false
     @AppStorage("compactLayout") private var isCompactLayout = false
     @AppStorage("showSampleActivity") private var showSampleActivity = true
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
-    @AppStorage("ollamaStartupProblem") private var ollamaStartupProblem = ""
-    @AppStorage("settingsSelectedSection") private var settingsSelectedSection = "general"
 
     init(
         windowID: String,
@@ -84,217 +77,20 @@ struct AppShellView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HSplitView {
-                if isSidebarVisible {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("Views")
-                                .font(.headline)
-                            Spacer()
-                            Button {
-                                isAlphabetical.toggle()
-                            } label: {
-                                Image(systemName: "arrow.up.arrow.down")
-                            }
-                            .buttonStyle(.plain)
-                            .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-
-                        Divider()
-
-                        List(selection: $selection) {
-                            Section("Workspace") {
-                                ForEach(orderedSections) { section in
-                                    Label(section.title, systemImage: section.symbol)
-                                        .tag(section as AppSection?)
-                                        .appListRow(isSelected: selection == section)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            selection = section
-                                        }
-                                }
-                            }
-                        }
-                        .appListSurface()
-                    }
-                    .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                }
-                VStack(spacing: 0) {
-                    if selection != .product {
-                        HStack(spacing: 12) {
-                            Text((selection ?? .overview).title)
-                                .font(.title2.weight(.semibold))
-                            if selection != .semanticSearch {
-                                Spacer()
-                            }
-
-                            if selection == .overview {
-                                Toggle("Sample activity", isOn: $showSampleActivity)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-                                    .help("Show or hide sample activity")
-                            }
-
-                            if selection == .browse {
-                                SearchTermPicker(selection: $searchTermMode)
-                                SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
-                            } else if selection == .search {
-                                SearchTermPicker(selection: $searchTermMode)
-                                SearchBar(query: $searchQuery, onSubmit: performSearch)
-                            } else if selection == .semanticSearch {
-                                SearchBar(
-                                    query: $semanticSearchQuery,
-                                    onSubmit: performSemanticSearch,
-                                    placeholder: "Ask a question about your archive",
-                                    searchHelp: "Search semantically",
-                                    isProminent: true,
-                                    recentQueries: recentSemanticQuestions.questions,
-                                    onSelectRecent: selectRecentSemanticQuestion
-                                )
-                            } else if selection == .knowledgeBase {
-                                SearchBar(
-                                    query: $knowledgeBaseSearchQuery,
-                                    onSubmit: performKnowledgeBaseSearch,
-                                    placeholder: "Search knowledge base",
-                                    searchHelp: "Search all knowledge types"
-                                )
-                            }
-
-                            Button {
-                                isCompactLayout.toggle()
-                            } label: {
-                                Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                            }
-                            .buttonStyle(.plain)
-                            .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 14)
-
-                        Divider()
-                    }
-
-                    ZStack {
-                        if visitedSections.contains(.overview) {
-                            OverviewView(compactLayout: isCompactLayout, isVisible: selection == .overview)
-                                .environmentObject(summaryQueue)
-                                .opacity(selection == .overview ? 1 : 0)
-                                .allowsHitTesting(selection == .overview)
-                                .accessibilityHidden(selection != .overview)
-                        }
-
-                        if visitedSections.contains(.planning) {
-                            PlanningView(
-                                folders: $planningFolders,
-                                onBrowse: openPlannedFolderInBrowse,
-                                onSeekAndAsk: openPlannedFolderInSeekAndAsk
-                            )
-                            .opacity(selection == .planning ? 1 : 0)
-                            .allowsHitTesting(selection == .planning)
-                            .accessibilityHidden(selection != .planning)
-                        }
-
-                        if visitedSections.contains(.browse) {
-                            BrowseView(
-                                searchQuery: $browseSearchQuery,
-                                searchRequestID: $browseSearchRequestID,
-                                searchTermMode: $searchTermMode,
-                                cardToOpen: $cardToOpen,
-                                planningFolders: $planningFolders,
-                                folderToOpen: $planningBrowseRoute
-                            )
-                            .opacity(selection == .browse ? 1 : 0)
-                            .allowsHitTesting(selection == .browse)
-                            .accessibilityHidden(selection != .browse)
-                        }
-
-                        if visitedSections.contains(.search) {
-                            SearchView(
-                                searchQuery: $searchQuery,
-                                searchRequestID: $searchRequestID,
-                                searchTermMode: $searchTermMode,
-                                cardToOpen: $cardToOpen,
-                                folderToSearch: $planningSearchRoute,
-                                planningFolders: $planningFolders
-                            )
-                            .opacity(selection == .search ? 1 : 0)
-                            .allowsHitTesting(selection == .search)
-                            .accessibilityHidden(selection != .search)
-                        }
-
-                        if visitedSections.contains(.semanticSearch) {
-                            SemanticSearchView(
-                                searchQuery: $semanticSearchQuery,
-                                searchRequestID: $semanticSearchRequestID,
-                                cardToOpen: $cardToOpen,
-                                recentQuestions: recentSemanticQuestions
-                            )
-                            .opacity(selection == .semanticSearch ? 1 : 0)
-                            .allowsHitTesting(selection == .semanticSearch)
-                            .accessibilityHidden(selection != .semanticSearch)
-                        }
-
-                        if visitedSections.contains(.knowledgeBase) {
-                            KnowledgeBaseView(
-                                searchQuery: $knowledgeBaseSearchQuery,
-                                searchRequestID: $knowledgeBaseSearchRequestID,
-                                cardToOpen: $cardToOpen
-                            )
-                                .opacity(selection == .knowledgeBase ? 1 : 0)
-                                .allowsHitTesting(selection == .knowledgeBase)
-                                .accessibilityHidden(selection != .knowledgeBase)
-                        }
-
-                        if visitedSections.contains(.product) {
-                            ProductView(
-                                compactLayout: isCompactLayout,
-                                isVisible: selection == .product,
-                                toggleCompactLayout: { isCompactLayout.toggle() },
-                                sourceContentCards: savedContentCards.map(\.card),
-                                sourceContentCardsErrors: sourceContentCardsErrors,
-                                consumeContentCard: removeSavedContentCard,
-                                returnContentCard: saveContentCard,
-                                openResearchNote: navigateToResearchNote
-                            )
-                                .opacity(selection == .product ? 1 : 0)
-                                .allowsHitTesting(selection == .product)
-                                .accessibilityHidden(selection != .product)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(imagePageID == nil)
-                .accessibilityHidden(imagePageID != nil)
-                .overlay {
-                    if let imagePageID {
-                        ImageViewerWindow(
-                            request: .constant(
-                                ImageViewerRequest(
-                                    pageID: imagePageID,
-                                    researchID: workspace.id,
-                                    opensResearchNote: imagePageOpensResearchNote
-                                )
-                            ),
-                            showsWindowTitle: false
-                        )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(nsColor: .windowBackgroundColor))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, imagePageID == nil ? 6 : 0)
-
-            if imagePageID == nil {
-                Divider()
-                summaryStatusFooter
-            }
+        viewWithPersistenceHandling
+        .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
+            resumeSummaryQueue()
         }
+        .task {
+            await initializeAtLaunch()
+        }
+        .task(id: workspace.id) {
+            await researchNotesCatalog.load(workspaceID: workspace.id)
+        }
+    }
+
+    private var viewWithEnvironment: some View {
+        appLayout
         .environment(\.saveContentCard, saveContentCard)
         .environment(\.updateOpenContentCard) { section, card in
             guard selection == section else { return }
@@ -303,6 +99,17 @@ struct AppShellView: View {
         .environment(\.navigateToContentCard, navigateToContentCard)
         .environment(\.navigateToBrowsePage, navigateToBrowsePage)
         .environment(\.navigateToImagePage, navigateToImagePage)
+        .environment(\.navigateBack) {
+            if navigationHistory.canGoBack {
+                navigationHistory.goBack()
+            } else {
+                imagePageID = nil
+            }
+        }
+    }
+
+    private var viewWithNavigationHandling: some View {
+        viewWithEnvironment
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
@@ -332,6 +139,10 @@ struct AppShellView: View {
             saveOpenContentCard(card)
             recordCurrentNavigation()
         }
+    }
+
+    private var viewWithSearchNavigation: some View {
+        viewWithNavigationHandling
         .onChange(of: browseSearchRequestID) { _ in
             recordCurrentNavigation()
         }
@@ -344,6 +155,10 @@ struct AppShellView: View {
         .onChange(of: knowledgeBaseSearchRequestID) { _ in
             recordCurrentNavigation()
         }
+    }
+
+    private var viewWithPersistenceHandling: some View {
+        viewWithSearchNavigation
         .onChange(of: searchTermMode) { _ in
             saveWorkspaceState()
             recordCurrentNavigation()
@@ -367,30 +182,240 @@ struct AppShellView: View {
             guard let request = navigationHistory.request else { return }
             applyNavigation(request.destination)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
-            resumeSummaryQueue()
+    }
+
+    private var appLayout: some View {
+        VStack(spacing: 0) {
+            HSplitView {
+                if isSidebarVisible {
+                    sidebarContent
+                }
+                mainContent
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, imagePageID == nil ? 6 : 0)
+
+            if imagePageID == nil {
+                Divider()
+                summaryStatusFooter
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .photoSummaryConfigurationDidChange)) { _ in
-            resumeSummaryQueue(forceRestart: true)
+    }
+
+    private var sidebarContent: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Views")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    isAlphabetical.toggle()
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .buttonStyle(.plain)
+                .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            List(selection: $selection) {
+                Section("Workspace") {
+                    ForEach(orderedSections) { section in
+                        Label(section.title, systemImage: section.symbol)
+                            .tag(section as AppSection?)
+                            .appListRow(isSelected: selection == section)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                selection = section
+                            }
+                    }
+                }
+            }
+            .appListSurface()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .showLanguageModelSettings)) { _ in
-            settingsSelectedSection = "languageModels"
-            openSettingsWindow()
+        .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var mainContent: some View {
+        VStack(spacing: 0) {
+            if selection != .product {
+                sectionHeader
+                Divider()
+            }
+
+            sectionContent
         }
-        .onChange(of: ollamaSummarizationModel) { _ in
-            resumeSummaryQueue(forceRestart: true)
+        .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(imagePageID == nil)
+        .accessibilityHidden(imagePageID != nil)
+        .overlay {
+            imageViewerOverlay
         }
-        .task {
-            restoreSavedContentCards()
-            restoreOrphanCards()
-            restoreOpenContentCard()
-            didInitializeNavigationHistory = true
-            recordCurrentNavigation()
-            await checkOllamaAtLaunch()
+    }
+
+    private var sectionHeader: some View {
+        HStack(spacing: 12) {
+            Text((selection ?? .overview).title)
+                .font(.title2.weight(.semibold))
+            if selection != .semanticSearch {
+                Spacer()
+            }
+
+            if selection == .overview {
+                Toggle("Sample activity", isOn: $showSampleActivity)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .help("Show or hide sample activity")
+            }
+
+            if selection == .browse {
+                SearchTermPicker(selection: $searchTermMode)
+                SearchBar(query: $browseSearchQuery, onSubmit: performBrowseSearch)
+            } else if selection == .search {
+                SearchTermPicker(selection: $searchTermMode)
+                SearchBar(query: $searchQuery, onSubmit: performSearch)
+            } else if selection == .semanticSearch {
+                SearchBar(
+                    query: $semanticSearchQuery,
+                    onSubmit: performSemanticSearch,
+                    placeholder: "Ask a question about your archive",
+                    searchHelp: "Search semantically",
+                    isProminent: true,
+                    recentQueries: recentSemanticQuestions.questions,
+                    onSelectRecent: selectRecentSemanticQuestion
+                )
+            } else if selection == .knowledgeBase {
+                SearchBar(
+                    query: $knowledgeBaseSearchQuery,
+                    onSubmit: performKnowledgeBaseSearch,
+                    placeholder: "Search knowledge base",
+                    searchHelp: "Search all knowledge types"
+                )
+            }
+
+            Button {
+                isCompactLayout.toggle()
+            } label: {
+                Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+            }
+            .buttonStyle(.plain)
+            .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
         }
-        .task(id: workspace.id) {
-            await researchNotesCatalog.load(workspaceID: workspace.id)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
+    private var imageViewerOverlay: some View {
+        if let imagePageID {
+            ImageViewerWindow(
+                request: .constant(
+                    ImageViewerRequest(
+                        pageID: imagePageID,
+                        researchID: workspace.id,
+                        opensResearchNote: imagePageOpensResearchNote
+                    )
+                ),
+                showsWindowTitle: false
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
+    }
+
+    private var sectionContent: some View {
+        ZStack {
+            if visitedSections.contains(.overview) {
+                OverviewView(compactLayout: isCompactLayout, isVisible: selection == .overview)
+                    .environmentObject(summaryQueue)
+                    .opacity(selection == .overview ? 1 : 0)
+                    .allowsHitTesting(selection == .overview)
+                    .accessibilityHidden(selection != .overview)
+            }
+
+            if visitedSections.contains(.planning) {
+                PlanningView(
+                    folders: $planningFolders,
+                    onBrowse: openPlannedFolderInBrowse,
+                    onSeekAndAsk: openPlannedFolderInSeekAndAsk
+                )
+                .opacity(selection == .planning ? 1 : 0)
+                .allowsHitTesting(selection == .planning)
+                .accessibilityHidden(selection != .planning)
+            }
+
+            if visitedSections.contains(.browse) {
+                BrowseView(
+                    searchQuery: $browseSearchQuery,
+                    searchRequestID: $browseSearchRequestID,
+                    searchTermMode: $searchTermMode,
+                    cardToOpen: $cardToOpen,
+                    planningFolders: $planningFolders,
+                    folderToOpen: $planningBrowseRoute
+                )
+                .opacity(selection == .browse ? 1 : 0)
+                .allowsHitTesting(selection == .browse)
+                .accessibilityHidden(selection != .browse)
+            }
+
+            if visitedSections.contains(.search) {
+                SearchView(
+                    searchQuery: $searchQuery,
+                    searchRequestID: $searchRequestID,
+                    searchTermMode: $searchTermMode,
+                    cardToOpen: $cardToOpen,
+                    folderToSearch: $planningSearchRoute,
+                    planningFolders: $planningFolders
+                )
+                .opacity(selection == .search ? 1 : 0)
+                .allowsHitTesting(selection == .search)
+                .accessibilityHidden(selection != .search)
+            }
+
+            if visitedSections.contains(.semanticSearch) {
+                SemanticSearchView(
+                    searchQuery: $semanticSearchQuery,
+                    searchRequestID: $semanticSearchRequestID,
+                    cardToOpen: $cardToOpen,
+                    recentQuestions: recentSemanticQuestions
+                )
+                .opacity(selection == .semanticSearch ? 1 : 0)
+                .allowsHitTesting(selection == .semanticSearch)
+                .accessibilityHidden(selection != .semanticSearch)
+            }
+
+            if visitedSections.contains(.knowledgeBase) {
+                KnowledgeBaseView(
+                    searchQuery: $knowledgeBaseSearchQuery,
+                    searchRequestID: $knowledgeBaseSearchRequestID,
+                    cardToOpen: $cardToOpen
+                )
+                .opacity(selection == .knowledgeBase ? 1 : 0)
+                .allowsHitTesting(selection == .knowledgeBase)
+                .accessibilityHidden(selection != .knowledgeBase)
+            }
+
+            if visitedSections.contains(.product) {
+                ProductView(
+                    compactLayout: isCompactLayout,
+                    isVisible: selection == .product,
+                    toggleCompactLayout: { isCompactLayout.toggle() },
+                    sourceContentCards: savedContentCards.map(\.card),
+                    sourceContentCardsErrors: sourceContentCardsErrors,
+                    consumeContentCard: removeSavedContentCard,
+                    returnContentCard: saveContentCard,
+                    openResearchNote: navigateToResearchNote
+                )
+                .opacity(selection == .product ? 1 : 0)
+                .allowsHitTesting(selection == .product)
+                .accessibilityHidden(selection != .product)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func recordCurrentNavigation() {
@@ -411,6 +436,15 @@ struct AppShellView: View {
                 searchTermMode: searchTermMode
             )
         )
+    }
+
+    private func initializeAtLaunch() async {
+        restoreSavedContentCards()
+        restoreOrphanCards()
+        restoreOpenContentCard()
+        didInitializeNavigationHistory = true
+        recordCurrentNavigation()
+        startOnDeviceAnalysis()
     }
 
     private func applyNavigation(_ destination: AppNavigationHistory.Destination) {
@@ -636,45 +670,14 @@ struct AppShellView: View {
         selection = .search
     }
 
-    private func checkOllamaAtLaunch() async {
-        guard !didCheckOllamaAtLaunch else { return }
-        didCheckOllamaAtLaunch = true
-
-        do {
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: ollamaURL)
-            ollamaURL = connection.baseURL.absoluteString
-            guard !connection.models.isEmpty else {
-                throw OllamaServiceError.noSummarizationModels
-            }
-            if !connection.models.contains(where: { $0.name == ollamaSummarizationModel }) {
-                ollamaSummarizationModel = OllamaModel.preferredSummarizationModel(in: connection.models)
-            }
-            ollamaStartupProblem = ""
-            if ollamaSummarizationModel.isEmpty {
-                resumeSummaryQueue()
-                settingsSelectedSection = "languageModels"
-                openSettingsWindow()
-                return
-            }
-            resumeSummaryQueue()
-        } catch {
-            ollamaStartupProblem = error.localizedDescription
-            settingsSelectedSection = "languageModels"
-            await summaryQueue.refreshRemaining(
-                model: ollamaSummarizationModel.isEmpty ? nil : ollamaSummarizationModel
-            )
-            openSettingsWindow()
-        }
+    private func startOnDeviceAnalysis() {
+        guard !didStartAnalysisAtLaunch else { return }
+        didStartAnalysisAtLaunch = true
+        summaryQueue.resume()
     }
 
     private func resumeSummaryQueue(forceRestart: Bool = false) {
-        summaryQueue.resume(
-            baseURL: ollamaURL,
-            model: ollamaSummarizationModel,
-            contextTokenLimit: ollamaContextTokenLimit,
-            outputTokenLimit: ollamaOutputTokenLimit,
-            forceRestart: forceRestart
-        )
+        summaryQueue.resume(forceRestart: forceRestart)
     }
 
     private func performBrowseSearch() {
@@ -696,12 +699,6 @@ struct AppShellView: View {
     private func selectRecentSemanticQuestion(_ question: String) {
         semanticSearchQuery = question
         performSemanticSearch()
-    }
-
-    private func openSettingsWindow() {
-        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-        }
     }
 
     private var orderedSections: [AppSection] {

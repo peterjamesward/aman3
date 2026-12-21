@@ -59,6 +59,8 @@ struct ImageViewerWindow: View {
     @StateObject private var model = ImageViewerWindowModel()
     @StateObject private var researchNoteModel = ResearchNoteEditorModel()
     @EnvironmentObject private var researchNotesCatalog: ResearchNotesCatalog
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.navigateBack) private var navigateBack
     @State private var showsResearchNote = false
     @State private var confirmsResearchNoteDeletion = false
 
@@ -160,7 +162,14 @@ struct ImageViewerWindow: View {
                 page: page,
                 searchQuery: "",
                 showsPageContext: false,
-                showsPreviewTabs: false
+                showsPreviewTabs: false,
+                onImageDoubleClick: {
+                    if let navigateBack {
+                        navigateBack()
+                    } else {
+                        dismiss()
+                    }
+                }
             )
         } else if let errorMessage = model.errorMessage {
             VStack(spacing: 8) {

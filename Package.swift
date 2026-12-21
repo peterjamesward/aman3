@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AmanMacApp",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS("26.0")],
     products: [
         .executable(name: "AmanMacApp", targets: ["AmanMacApp"])
     ],

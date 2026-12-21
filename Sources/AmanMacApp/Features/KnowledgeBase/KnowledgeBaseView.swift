@@ -74,7 +74,7 @@ struct KnowledgeBaseView: View {
                             .foregroundStyle(.secondary)
                         Text("No knowledge entries yet")
                             .font(.title3.weight(.semibold))
-                        Text("Entries will appear here as indexed items are analyzed with Ollama.")
+                        Text("Entries will appear here as indexed items are analyzed on-device.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -367,11 +367,7 @@ private final class KnowledgeFactsViewModel: ObservableObject {
 
     func load(
         entry: KnowledgeBaseEntry,
-        sourceSignature: String,
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
+        sourceSignature: String
     ) async {
         generation += 1
         let currentGeneration = generation
@@ -384,17 +380,12 @@ private final class KnowledgeFactsViewModel: ObservableObject {
             }
         }
 
-        guard !model.isEmpty else {
-            errorMessage = "Choose a model in Settings > Language models to generate facts."
-            return
-        }
-
         do {
             let cachedFacts = try await Task.detached(priority: .utility) {
                 try OCRIndexStore().cachedKnowledgeFacts(
                     for: entry.id,
                     sourceSignature: sourceSignature,
-                    model: model
+                    model: FoundationModelService.modelIdentifier
                 )
             }.value
             guard !Task.isCancelled, generation == currentGeneration else { return }
@@ -404,25 +395,14 @@ private final class KnowledgeFactsViewModel: ObservableObject {
                 return
             }
 
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-            guard !Task.isCancelled, generation == currentGeneration else { return }
-            guard connection.models.contains(where: { $0.name == model }) else {
-                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
-            }
-            let generatedFacts = try await OllamaService.shared.generateKnowledgeFacts(
-                for: entry,
-                model: model,
-                baseURL: connection.baseURL,
-                contextTokenLimit: contextTokenLimit,
-                outputTokenLimit: outputTokenLimit
-            )
+            let generatedFacts = try await FoundationModelService.generateKnowledgeFacts(for: entry)
             guard !Task.isCancelled, generation == currentGeneration else { return }
             try await Task.detached(priority: .utility) {
                 try OCRIndexStore().saveKnowledgeFacts(
                     generatedFacts,
                     for: entry.id,
                     sourceSignature: sourceSignature,
-                    model: model
+                    model: FoundationModelService.modelIdentifier
                 )
             }.value
             facts = generatedFacts
@@ -438,11 +418,6 @@ private struct KnowledgeFactsPane: View {
     let entry: KnowledgeBaseEntry
 
     @Environment(\.updateOpenContentCard) private var updateOpenContentCard
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     @StateObject private var model = KnowledgeFactsViewModel()
     @State private var retryCount = 0
 
@@ -451,7 +426,7 @@ private struct KnowledgeFactsPane: View {
     }
 
     private var requestID: String {
-        "\(entry.id)|\(sourceSignature)|\(ollamaURL)|\(selectedModel)|\(retryCount)"
+        "\(entry.id)|\(sourceSignature)|\(retryCount)"
     }
 
     var body: some View {
@@ -484,13 +459,8 @@ private struct KnowledgeFactsPane: View {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                    HStack {
-                        Button("Retry") {
-                            retryCount += 1
-                        }
-                        Button("Language Model Settings") {
-                            NotificationCenter.default.post(name: .showLanguageModelSettings, object: nil)
-                        }
+                    Button("Retry") {
+                        retryCount += 1
                     }
                 }
                 .padding(24)
@@ -511,11 +481,7 @@ private struct KnowledgeFactsPane: View {
         .task(id: requestID) {
             await model.load(
                 entry: entry,
-                sourceSignature: sourceSignature,
-                baseURL: ollamaURL,
-                model: selectedModel,
-                contextTokenLimit: contextTokenLimit,
-                outputTokenLimit: outputTokenLimit
+                sourceSignature: sourceSignature
             )
         }
     }

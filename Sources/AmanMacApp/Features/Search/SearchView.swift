@@ -28,18 +28,13 @@ struct SearchView: View {
     @State private var pendingCardResultID: String?
     @State private var restoredSeekCard: ContentCard?
     @State private var restoredAskCard: ContentCard?
-    @State private var restoredAskCitations: [OllamaQuestionAnswer.CitedPage] = []
+    @State private var restoredAskCitations: [QuestionAnswer.CitedPage] = []
     @State private var restoredAskCitationError: String?
     @State private var isLoadingRestoredAskCitations = false
     @State private var restoredAskCitationRequestVersion = 0
     @AppStorage("seekAskPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("seekAskPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     @Environment(\.navigateToBrowsePage) private var navigateToBrowsePage
 
     var body: some View {
@@ -645,11 +640,7 @@ struct SearchView: View {
         model.ask(
             question,
             using: filteredResults.map(\.document),
-            draftingInstructions: selectedDraftingStyle?.instructions ?? "",
-            baseURL: ollamaURL,
-            model: selectedModel,
-            contextTokenLimit: contextTokenLimit,
-            outputTokenLimit: outputTokenLimit
+            draftingInstructions: selectedDraftingStyle?.instructions ?? ""
         )
     }
 

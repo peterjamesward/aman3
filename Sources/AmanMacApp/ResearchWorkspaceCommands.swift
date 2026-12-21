@@ -61,6 +61,11 @@ struct ResearchWorkspaceCommands: Commands {
                     }
                 }
             }
+
+            Button("Import Photos…") {
+                openWindow(id: PhotoImportView.windowID)
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
 

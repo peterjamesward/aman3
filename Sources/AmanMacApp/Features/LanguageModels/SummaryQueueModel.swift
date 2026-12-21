@@ -13,66 +13,36 @@ final class SummaryQueueModel: ObservableObject {
 
     private var workerTask: Task<Void, Never>?
     private var generation = 0
-    private var configuredURL = ""
-    private var configuredModel = ""
-    private var configuredContextTokenLimit = OllamaTokenLimit.defaultContext
-    private var configuredOutputTokenLimit = OllamaTokenLimit.defaultOutput
 
-    func resume(
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int = OllamaTokenLimit.defaultContext,
-        outputTokenLimit: Int = OllamaTokenLimit.defaultOutput,
-        forceRestart: Bool = false
-    ) {
-        if !forceRestart,
-           configuredURL == baseURL,
-           configuredModel == model,
-           configuredContextTokenLimit == contextTokenLimit,
-           configuredOutputTokenLimit == outputTokenLimit {
-            if workerTask != nil || problem != nil {
-                Task { await refreshRemaining(model: model.isEmpty ? nil : model) }
-                return
-            }
+    func resume(forceRestart: Bool = false) {
+        if !forceRestart, workerTask != nil || problem != nil {
+            Task { await refreshRemaining() }
+            return
         }
 
         generation += 1
         let currentGeneration = generation
         workerTask?.cancel()
         workerTask = nil
-        configuredURL = baseURL
-        configuredModel = model
-        configuredContextTokenLimit = contextTokenLimit
-        configuredOutputTokenLimit = outputTokenLimit
         problem = nil
 
-        guard !model.isEmpty else {
+        guard FoundationModelService.isAvailable else {
             isRunning = false
-            problem = "Choose a summarisation model in Settings > Language models."
-            Task { await refreshRemaining(model: nil) }
-            return
-        }
-        guard !baseURL.isEmpty else {
-            isRunning = false
-            Task { await refreshRemaining(model: nil) }
+            problem = FoundationModelService.availabilityMessage
+            Task { await refreshRemaining() }
             return
         }
 
         workerTask = Task {
-            await processQueue(
-                baseURL: baseURL,
-                model: model,
-                contextTokenLimit: contextTokenLimit,
-                outputTokenLimit: outputTokenLimit,
-                generation: currentGeneration
-            )
+            await processQueue(generation: currentGeneration)
         }
     }
 
-    func refreshRemaining(model: String?) async {
+    func refreshRemaining() async {
         do {
             remainingRequests = try await Task.detached(priority: .utility) {
                 let store = try OCRIndexStore()
+                let model = FoundationModelService.modelIdentifier
                 return try store.pendingSummaryCount(model: model)
                     + store.pendingKnowledgeCount(model: model)
             }.value
@@ -90,14 +60,11 @@ final class SummaryQueueModel: ObservableObject {
         isRunning = false
     }
 
-    private func processQueue(
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int,
-        generation currentGeneration: Int
-    ) async {
+    private func processQueue(generation currentGeneration: Int) async {
         isRunning = true
+        var currentOperation = "Checking pending archive work"
+        var failedRequestCount = 0
+        var firstFailure: String?
         defer {
             if generation == currentGeneration {
                 isRunning = false
@@ -106,34 +73,44 @@ final class SummaryQueueModel: ObservableObject {
         }
 
         do {
-            await refreshRemaining(model: model)
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-            guard connection.models.contains(where: { $0.name == model }) else {
-                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
-            }
+            await refreshRemaining()
+            let model = FoundationModelService.modelIdentifier
+            var skippedPageSummaries = 0
 
             while !Task.isCancelled, generation == currentGeneration {
+                currentOperation = "Finding items to summarize"
                 let snapshot = try await Task.detached(priority: .utility) {
                     let store = try OCRIndexStore()
                     return WorkSnapshot(
                         remaining: try store.pendingSummaryCount(model: model)
                             + store.pendingKnowledgeCount(model: model),
-                        page: try store.nextPageNeedingSummary(model: model)
+                        page: try store.nextPageNeedingSummary(model: model, skipping: skippedPageSummaries)
                     )
                 }.value
                 guard generation == currentGeneration else { return }
                 remainingRequests = snapshot.remaining
                 guard let page = snapshot.page else { break }
 
-                let generated = try await summarize(
-                    page,
-                    model: model,
-                    baseURL: connection.baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
+                currentOperation = "Summarizing \(sourceLocation(for: page))"
+                let generated: PageSummary
+                do {
+                    generated = try await FoundationModelService.summarize(
+                        text: page.text,
+                        imageName: page.imageName
+                    )
+                } catch {
+                    guard !Task.isCancelled, generation == currentGeneration else { return }
+                    if isModelUnavailable(error) { throw error }
+                    skippedPageSummaries += 1
+                    failedRequestCount += 1
+                    if firstFailure == nil {
+                        firstFailure = "\(currentOperation) failed: \(error.localizedDescription)"
+                    }
+                    continue
+                }
                 guard !Task.isCancelled, generation == currentGeneration else { return }
 
+                currentOperation = "Saving summary for \(sourceLocation(for: page))"
                 _ = try await Task.detached(priority: .utility) {
                     try OCRIndexStore().saveSummary(
                         for: page.id,
@@ -146,20 +123,33 @@ final class SummaryQueueModel: ObservableObject {
                 NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
             }
 
+            var skippedAlbumSummaries = 0
             while !Task.isCancelled, generation == currentGeneration {
+                currentOperation = "Finding albums to summarize"
                 guard let album = try await Task.detached(priority: .utility, operation: {
-                    try OCRIndexStore().nextAlbumNeedingSummary(model: model)
+                    try OCRIndexStore().nextAlbumNeedingSummary(
+                        model: model,
+                        skipping: skippedAlbumSummaries
+                    )
                 }).value else {
                     break
                 }
-                let generated = try await summarizeAlbum(
-                    album,
-                    model: model,
-                    baseURL: connection.baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
+                currentOperation = "Summarizing album \(album.name)"
+                let generated: AlbumSummary
+                do {
+                    generated = try await FoundationModelService.summarize(album: album)
+                } catch {
+                    guard !Task.isCancelled, generation == currentGeneration else { return }
+                    if isModelUnavailable(error) { throw error }
+                    skippedAlbumSummaries += 1
+                    failedRequestCount += 1
+                    if firstFailure == nil {
+                        firstFailure = "\(currentOperation) failed: \(error.localizedDescription)"
+                    }
+                    continue
+                }
                 guard !Task.isCancelled, generation == currentGeneration else { return }
+                currentOperation = "Saving summary for album \(album.name)"
                 _ = try await Task.detached(priority: .utility) {
                     try OCRIndexStore().saveAlbumSummary(
                         for: album.id,
@@ -170,137 +160,74 @@ final class SummaryQueueModel: ObservableObject {
                 NotificationCenter.default.post(name: .photoSummaryDidChange, object: nil)
             }
 
+            var skippedKnowledgeExtractions = 0
             while !Task.isCancelled, generation == currentGeneration {
+                currentOperation = "Finding items for knowledge extraction"
                 let snapshot = try await Task.detached(priority: .utility) {
                     let store = try OCRIndexStore()
                     return (
                         remaining: try store.pendingSummaryCount(model: model)
                             + store.pendingKnowledgeCount(model: model),
-                        page: try store.nextPageNeedingKnowledgeExtraction(model: model)
+                        page: try store.nextPageNeedingKnowledgeExtraction(
+                            model: model,
+                            skipping: skippedKnowledgeExtractions
+                        )
                     )
                 }.value
                 guard generation == currentGeneration else { return }
                 remainingRequests = snapshot.remaining
                 guard let page = snapshot.page else { break }
 
-                let entities = try await extractKnowledgeEntities(
-                    page,
-                    model: model,
-                    baseURL: connection.baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
+                currentOperation = "Extracting knowledge from \(sourceLocation(for: page))"
+                let entities: [KnowledgeEntity]
+                do {
+                    entities = try await FoundationModelService.extractKnowledgeEntities(
+                        text: page.text,
+                        imageName: page.imageName
+                    )
+                } catch {
+                    guard !Task.isCancelled, generation == currentGeneration else { return }
+                    if isModelUnavailable(error) { throw error }
+                    skippedKnowledgeExtractions += 1
+                    failedRequestCount += 1
+                    if firstFailure == nil {
+                        firstFailure = "\(currentOperation) failed: \(error.localizedDescription)"
+                    }
+                    continue
+                }
                 guard !Task.isCancelled, generation == currentGeneration else { return }
 
+                currentOperation = "Saving knowledge from \(sourceLocation(for: page))"
                 try await Task.detached(priority: .utility) {
                     try OCRIndexStore().saveKnowledgeEntities(entities, for: page.id, model: model)
                 }.value
                 NotificationCenter.default.post(name: .knowledgeBaseDidChange, object: nil)
             }
+
+            if failedRequestCount > 0 {
+                problem = """
+                Skipped \(failedRequestCount) model task\(failedRequestCount == 1 ? "" : "s"); they remain pending. \
+                First failure: \(firstFailure ?? "Unknown model-processing error.")
+                """
+            }
         } catch {
             if generation == currentGeneration, !Task.isCancelled {
-                problem = error.localizedDescription
+                problem = "\(currentOperation) failed: \(error.localizedDescription)"
             }
         }
 
         guard generation == currentGeneration else { return }
-        await refreshRemaining(model: model)
+        await refreshRemaining()
     }
 
-    private func summarize(
-        _ document: OCRSearchDocument,
-        model: String,
-        baseURL: URL,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
-    ) async throws -> OllamaPageSummary {
-        var lastError: Error?
-        for attempt in 0..<3 {
-            do {
-                return try await OllamaService.shared.summarize(
-                    text: document.text,
-                    imageName: document.imageName,
-                    model: model,
-                    baseURL: baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
-            } catch {
-                guard !Task.isCancelled else { throw CancellationError() }
-                lastError = error
-                guard attempt < 2, Self.shouldRetry(error) else { throw error }
-                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
-            }
-        }
-        throw lastError ?? OllamaServiceError.invalidResponse("The summary request failed.")
+    private func isModelUnavailable(_ error: Error) -> Bool {
+        guard let serviceError = error as? FoundationModelServiceError else { return false }
+        if case .unavailable = serviceError { return true }
+        return false
     }
 
-    private func summarizeAlbum(
-        _ album: OCRAlbum,
-        model: String,
-        baseURL: URL,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
-    ) async throws -> OllamaAlbumSummary {
-        var lastError: Error?
-        for attempt in 0..<3 {
-            do {
-                return try await OllamaService.shared.summarizeAlbum(
-                    album: album,
-                    model: model,
-                    baseURL: baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
-            } catch {
-                guard !Task.isCancelled else { throw CancellationError() }
-                lastError = error
-                guard attempt < 2, Self.shouldRetry(error) else { throw error }
-                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
-            }
-        }
-        throw lastError ?? OllamaServiceError.invalidResponse("The folder summary request failed.")
-    }
-
-    private func extractKnowledgeEntities(
-        _ document: OCRSearchDocument,
-        model: String,
-        baseURL: URL,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
-    ) async throws -> [OllamaKnowledgeEntity] {
-        var lastError: Error?
-        for attempt in 0..<3 {
-            do {
-                return try await OllamaService.shared.extractKnowledgeEntities(
-                    text: document.text,
-                    imageName: document.imageName,
-                    model: model,
-                    baseURL: baseURL,
-                    contextTokenLimit: contextTokenLimit,
-                    outputTokenLimit: outputTokenLimit
-                )
-            } catch {
-                guard !Task.isCancelled else { throw CancellationError() }
-                lastError = error
-                guard attempt < 2, Self.shouldRetry(error) else { throw error }
-                try await Task.sleep(nanoseconds: attempt == 0 ? 1_000_000_000 : 3_000_000_000)
-            }
-        }
-        throw lastError ?? OllamaServiceError.invalidResponse("The knowledge extraction request failed.")
-    }
-
-    static func shouldRetry(_ error: Error) -> Bool {
-        if let serviceError = error as? OllamaServiceError {
-            return serviceError.isRetryable
-        }
-        guard let urlError = error as? URLError else { return false }
-        return switch urlError.code {
-        case .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-             .notConnectedToInternet, .dnsLookupFailed, .resourceUnavailable:
-            true
-        default:
-            false
-        }
+    private func sourceLocation(for page: OCRSearchDocument) -> String {
+        let hierarchy = page.hierarchy.joined(separator: " › ")
+        return hierarchy.isEmpty ? page.imageName : "\(hierarchy) / \(page.imageName)"
     }
 }

@@ -157,20 +157,20 @@ enum SemanticSearchService {
     static func citedPages(
         for card: ContentCard,
         store: OCRIndexStore
-    ) throws -> [OllamaQuestionAnswer.CitedPage] {
+    ) throws -> [QuestionAnswer.CitedPage] {
         try card.citations.map { citation in
             guard let page = try store.photo(withIdentifier: citation.id) else {
                 throw SemanticSearchError.sourceUnavailable(citation.title)
             }
             let storedTitle = page.summaryTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return OllamaQuestionAnswer.CitedPage(
+            return QuestionAnswer.CitedPage(
                 page: page,
                 title: storedTitle.isEmpty ? citation.title : storedTitle
             )
         }
     }
 
-    static func citedPages(for card: ContentCard) throws -> [OllamaQuestionAnswer.CitedPage] {
+    static func citedPages(for card: ContentCard) throws -> [QuestionAnswer.CitedPage] {
         try citedPages(for: card, store: OCRIndexStore())
     }
 

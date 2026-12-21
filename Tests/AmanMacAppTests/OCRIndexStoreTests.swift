@@ -267,7 +267,7 @@ final class OCRIndexStoreTests: XCTestCase {
             text: "Council records show a transfer request."
         ))
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "Council", type: .organization)
+            KnowledgeEntity(title: "Council", type: .organization)
         ], for: "asset-1|album-1", model: "local-model")
         XCTAssertTrue(try store.saveAlbumSummary(
             for: "album-1",
@@ -328,11 +328,11 @@ final class OCRIndexStoreTests: XCTestCase {
         try store.upsert(second)
 
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "R.F.7", type: .person),
-            OllamaKnowledgeEntity(title: "123,456", type: .thing)
+            KnowledgeEntity(title: "R.F.7", type: .person),
+            KnowledgeEntity(title: "123,456", type: .thing)
         ], for: first.id, model: "local-model")
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "RF7", type: .thing, observedType: "artifact")
+            KnowledgeEntity(title: "RF7", type: .thing, observedType: "artifact")
         ], for: second.id, model: "local-model")
 
         let reopenedStore = try OCRIndexStore(databaseURL: databaseURL)
@@ -376,7 +376,7 @@ final class OCRIndexStoreTests: XCTestCase {
         try store.upsert(first)
         try store.upsert(second)
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "RF7", type: .person)
+            KnowledgeEntity(title: "RF7", type: .person)
         ], for: first.id, model: "local-model")
 
         var database: OpaquePointer?
@@ -414,7 +414,7 @@ final class OCRIndexStoreTests: XCTestCase {
         let page = makeDocument(asset: "asset-1", position: 0, text: "London is named.")
         try store.upsert(page)
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "London", type: .place, observedType: "location")
+            KnowledgeEntity(title: "London", type: .place, observedType: "location")
         ], for: page.id, model: "local-model")
 
         var database: OpaquePointer?
@@ -440,7 +440,7 @@ final class OCRIndexStoreTests: XCTestCase {
         let page = makeDocument(asset: "asset-1", position: 0, text: "The item was used in 1943.")
         try store.upsert(page)
         try store.saveKnowledgeEntities([
-            OllamaKnowledgeEntity(title: "The Item", type: .thing)
+            KnowledgeEntity(title: "The Item", type: .thing)
         ], for: page.id, model: "local-model")
 
         try store.saveKnowledgeFacts(
@@ -515,6 +515,52 @@ final class OCRIndexStoreTests: XCTestCase {
         XCTAssertNil(try store.photos(inCollectionIdentifier: "folder-1").first?.possibleAuthor)
         XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 3)
         XCTAssertEqual(try store.summary(model: "local-model").summarizedPageCount, 0)
+    }
+
+    func testPendingAnalysisQueriesCanSkipFailedWorkWithoutMarkingItComplete() throws {
+        let databaseURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aman-index-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: databaseURL) }
+        let store = try OCRIndexStore(databaseURL: databaseURL)
+        let first = makeDocument(asset: "asset-1", position: 0, text: "First page.")
+        let second = makeDocument(asset: "asset-2", position: 1, text: "Second page.")
+        let third = makeDocument(
+            asset: "asset-3",
+            position: 0,
+            text: "Third page.",
+            albumIdentifier: "album-2",
+            albumName: "AB Series/Box 4/Item 3"
+        )
+        try store.upsert(first)
+        try store.upsert(second)
+        try store.upsert(third)
+
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 5)
+        XCTAssertEqual(
+            try store.nextPageNeedingSummary(model: "local-model", skipping: 1)?.id,
+            second.id
+        )
+        XCTAssertEqual(
+            try store.nextPageNeedingKnowledgeExtraction(model: "local-model", skipping: 1)?.id,
+            second.id
+        )
+        XCTAssertEqual(try store.pendingKnowledgeCount(model: "local-model"), 3)
+
+        for page in [first, second, third] {
+            XCTAssertTrue(try store.saveSummary(
+                for: page.id,
+                title: "Page",
+                summary: "A short summary.",
+                model: "local-model"
+            ))
+        }
+
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
+        XCTAssertEqual(
+            try store.nextAlbumNeedingSummary(model: "local-model", skipping: 1)?.id,
+            "album-2"
+        )
+        XCTAssertEqual(try store.pendingSummaryCount(model: "local-model"), 2)
     }
 
     func testExistingDatabaseGainsSummaryColumnsOnOpen() throws {
@@ -602,15 +648,17 @@ final class OCRIndexStoreTests: XCTestCase {
         asset: String,
         position: Int,
         text: String,
-        creationDate: Date? = nil
+        creationDate: Date? = nil,
+        albumIdentifier: String = "album-1",
+        albumName: String = "AB Series/Box 4/Item 2"
     ) -> OCRSearchDocument {
-        let hierarchy = ["Archive", "AB Series/Box 4/Item 2"]
+        let hierarchy = ["Archive", albumName]
         return OCRSearchDocument(
-            id: "\(asset)|album-1",
+            id: "\(asset)|\(albumIdentifier)",
             sourceAssetIdentifier: asset,
             imageName: "\(asset).jpg",
             hierarchy: hierarchy,
-            hierarchyIdentifiers: ["folder-1", "album-1"],
+            hierarchyIdentifiers: ["folder-1", albumIdentifier],
             albumPosition: position,
             archiveFields: ArchiveAlbumFields.parse(hierarchy.last ?? ""),
             text: text,

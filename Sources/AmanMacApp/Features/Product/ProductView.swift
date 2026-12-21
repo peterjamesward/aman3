@@ -464,44 +464,24 @@ private final class ProductEditorModel: ObservableObject {
         }
     }
 
-    func suggestChapterAbstract(
-        _ id: UUID,
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
-    ) async {
+    func suggestChapterAbstract(_ id: UUID) async {
         guard let chapter = chapters.first(where: { $0.id == id }),
               chapter.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await suggestAbstract(
             id: id,
-            cards: chapter.contentCards,
-            baseURL: baseURL,
-            model: model,
-            contextTokenLimit: contextTokenLimit,
-            outputTokenLimit: outputTokenLimit
+            cards: chapter.contentCards
         ) { product, generated in
             product.setChapterAbstractIfEmpty(generated, for: id)
         }
     }
 
-    func suggestSectionAbstract(
-        _ id: UUID,
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int
-    ) async {
+    func suggestSectionAbstract(_ id: UUID) async {
         guard let location = locateSection(id) else { return }
         let section = chapters[location.chapter].sections[location.section]
         guard section.abstract.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await suggestAbstract(
             id: id,
-            cards: section.contentCards,
-            baseURL: baseURL,
-            model: model,
-            contextTokenLimit: contextTokenLimit,
-            outputTokenLimit: outputTokenLimit
+            cards: section.contentCards
         ) { product, generated in
             product.setSectionAbstractIfEmpty(generated, for: id)
         }
@@ -526,10 +506,6 @@ private final class ProductEditorModel: ObservableObject {
     private func suggestAbstract(
         id: UUID,
         cards: [ProductContentCard],
-        baseURL: String,
-        model: String,
-        contextTokenLimit: Int,
-        outputTokenLimit: Int,
         apply: (inout Product, String) -> Bool
     ) async {
         guard !suggestingAbstractIDs.contains(id) else { return }
@@ -537,27 +513,13 @@ private final class ProductEditorModel: ObservableObject {
         suggestingAbstractIDs.insert(id)
         defer { suggestingAbstractIDs.remove(id) }
 
-        guard !model.isEmpty else {
-            abstractSuggestionErrors[id] = "Choose a model in Settings > Language models to suggest an abstract."
-            return
-        }
         guard !cards.isEmpty else {
             abstractSuggestionErrors[id] = "Add content cards before suggesting an abstract."
             return
         }
 
         do {
-            let connection = try await OllamaService.shared.connectOrStart(preferredURL: baseURL)
-            guard connection.models.contains(where: { $0.name == model }) else {
-                throw OllamaServiceError.invalidResponse("The selected model “\(model)” is not available.")
-            }
-            let generated = try await OllamaService.shared.generateProductAbstract(
-                cards: cards,
-                model: model,
-                baseURL: connection.baseURL,
-                contextTokenLimit: contextTokenLimit,
-                outputTokenLimit: outputTokenLimit
-            )
+            let generated = try await FoundationModelService.generateProductAbstract(cards: cards)
             guard !Task.isCancelled else { return }
             var updatedProduct = currentProduct
             guard apply(&updatedProduct, generated) else { return }
@@ -674,11 +636,6 @@ struct ProductView: View {
     @State private var collapsedSectionIDs = Set<UUID>()
     @AppStorage("mystExportBibTeX") private var includeBibTeXInMySTExport = false
     @AppStorage("mystAuthorName") private var mySTAuthorName = ""
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var selectedModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var contextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var outputTokenLimit = OllamaTokenLimit.defaultOutput
     private let compactLayout: Bool
     private let isVisible: Bool
     private let toggleCompactLayout: () -> Void
@@ -805,13 +762,7 @@ struct ProductView: View {
                                             isSuggestingAbstract: model.isSuggestingAbstract(chapter.id),
                                             abstractSuggestionError: model.abstractSuggestionError(chapter.id),
                                             suggestAbstract: {
-                                                await model.suggestChapterAbstract(
-                                                    chapter.id,
-                                                    baseURL: ollamaURL,
-                                                    model: selectedModel,
-                                                    contextTokenLimit: contextTokenLimit,
-                                                    outputTokenLimit: outputTokenLimit
-                                                )
+                                                await model.suggestChapterAbstract(chapter.id)
                                             },
                                             toggleCollapse: {
                                                 toggleChapter(chapter.id)
@@ -852,13 +803,7 @@ struct ProductView: View {
                                                         isSuggestingAbstract: model.isSuggestingAbstract(section.id),
                                                         abstractSuggestionError: model.abstractSuggestionError(section.id),
                                                         suggestAbstract: {
-                                                            await model.suggestSectionAbstract(
-                                                                section.id,
-                                                                baseURL: ollamaURL,
-                                                                model: selectedModel,
-                                                                contextTokenLimit: contextTokenLimit,
-                                                                outputTokenLimit: outputTokenLimit
-                                                            )
+                                                            await model.suggestSectionAbstract(section.id)
                                                         },
                                                         toggleCollapse: {
                                                             toggleSection(section.id)

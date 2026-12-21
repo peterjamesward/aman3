@@ -67,25 +67,31 @@ struct OverviewView: View {
     let compactLayout: Bool
     let isVisible: Bool
     @AppStorage("showSampleActivity") private var showSampleActivity = true
-    @AppStorage("ollamaURL") private var ollamaURL = ""
-    @AppStorage("ollamaSummarizationModel")
-    private var ollamaSummarizationModel = OllamaModel.preferredSummarizationModelName
-    @AppStorage("ollamaContextTokenLimit") private var ollamaContextTokenLimit = OllamaTokenLimit.defaultContext
-    @AppStorage("ollamaOutputTokenLimit") private var ollamaOutputTokenLimit = OllamaTokenLimit.defaultOutput
     @StateObject private var indexModel = OverviewIndexModel()
     @EnvironmentObject private var summaryQueue: SummaryQueueModel
+    @Environment(\.openWindow) private var openWindow
 
     private let columns = [GridItem(.adaptive(minimum: 170), spacing: 16)]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: compactLayout ? 16 : DesignTokens.sectionSpacing) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your workspace")
-                        .font(.largeTitle.weight(.bold))
-                    Text("A clear view of what is happening today.")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your workspace")
+                            .font(.largeTitle.weight(.bold))
+                        Text("A clear view of what is happening today.")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        openWindow(id: PhotoImportView.windowID)
+                    } label: {
+                        Label("Import Photos…", systemImage: "photo.badge.plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .help("Import folders and images from Photos")
                 }
 
                 LazyVGrid(columns: columns, spacing: compactLayout ? 10 : 16) {
@@ -125,23 +131,11 @@ struct OverviewView: View {
                         Task {
                             await summaryQueue.stopAndWait()
                             guard await indexModel.rebuildKnowledgeBase() else {
-                                summaryQueue.resume(
-                                    baseURL: ollamaURL,
-                                    model: ollamaSummarizationModel,
-                                    contextTokenLimit: ollamaContextTokenLimit,
-                                    outputTokenLimit: ollamaOutputTokenLimit,
-                                    forceRestart: true
-                                )
+                                summaryQueue.resume(forceRestart: true)
                                 return
                             }
                             NotificationCenter.default.post(name: .knowledgeBaseDidChange, object: nil)
-                            summaryQueue.resume(
-                                baseURL: ollamaURL,
-                                model: ollamaSummarizationModel,
-                                contextTokenLimit: ollamaContextTokenLimit,
-                                outputTokenLimit: ollamaOutputTokenLimit,
-                                forceRestart: true
-                            )
+                            summaryQueue.resume(forceRestart: true)
                         }
                     }
                     MetricCard(
@@ -159,27 +153,15 @@ struct OverviewView: View {
                     MetricCard(
                         title: "Items summarised",
                         value: indexModel.summary?.summarizedPageCount.formatted() ?? "—",
-                        detail: ollamaSummarizationModel.isEmpty ? "Stored summaries" : "For the selected model",
+                        detail: "With Apple Foundation Models",
                         symbol: "text.alignleft",
                         actionTitle: summaryQueue.isRunning
                             ? "Analyzing…"
-                            : ollamaSummarizationModel.isEmpty ? "Choose a model" : "Start analysis",
-                        actionHelp: ollamaSummarizationModel.isEmpty
-                            ? "Choose a model in Settings > Language models first."
-                            : "Summarize items and extract knowledge entries with the selected Ollama model.",
+                            : "Start analysis",
+                        actionHelp: "Summarize items and extract knowledge entries on-device with Apple Foundation Models.",
                         actionDisabled: summaryQueue.isRunning || summaryQueue.remainingRequests == 0
                     ) {
-                        if ollamaSummarizationModel.isEmpty {
-                            NotificationCenter.default.post(name: .showLanguageModelSettings, object: nil)
-                        } else {
-                            summaryQueue.resume(
-                                baseURL: ollamaURL,
-                                model: ollamaSummarizationModel,
-                                contextTokenLimit: ollamaContextTokenLimit,
-                                outputTokenLimit: ollamaOutputTokenLimit,
-                                forceRestart: true
-                            )
-                        }
+                        summaryQueue.resume(forceRestart: true)
                     }
                 }
 
@@ -251,29 +233,26 @@ struct OverviewView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .task {
-            await indexModel.refresh(model: ollamaSummarizationModel)
+            await indexModel.refresh(model: FoundationModelService.modelIdentifier)
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: FoundationModelService.modelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoSummaryDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: FoundationModelService.modelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
             Task {
-                await indexModel.refresh(model: ollamaSummarizationModel)
+                await indexModel.refresh(model: FoundationModelService.modelIdentifier)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .productsDidChange)) { _ in
             indexModel.refreshProductCount()
             Task { await indexModel.refreshStorageUsage() }
-        }
-        .onChange(of: ollamaSummarizationModel) { _ in
-            Task { await indexModel.refresh(model: ollamaSummarizationModel) }
         }
         .onChange(of: isVisible) { isVisible in
             if isVisible {
@@ -286,6 +265,7 @@ struct OverviewView: View {
         guard let bytes = indexModel.localStorageBytes else { return "—" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
+
 }
 
 private struct ActivityRow: View {

@@ -48,9 +48,9 @@ struct LibraryIndexSummary: Equatable, Sendable {
 }
 
 final class OCRIndexStore {
-    static let summaryPromptVersion = 2
-    static let knowledgePromptVersion = 1
-    static let knowledgeFactsPromptVersion = 2
+    static let summaryPromptVersion = 4
+    static let knowledgePromptVersion = 3
+    static let knowledgeFactsPromptVersion = 3
 
     private let database: OpaquePointer
     private let encoder = JSONEncoder()
@@ -484,7 +484,10 @@ final class OCRIndexStore {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
-    func nextPageNeedingKnowledgeExtraction(model: String) throws -> OCRSearchDocument? {
+    func nextPageNeedingKnowledgeExtraction(
+        model: String,
+        skipping: Int = 0
+    ) throws -> OCRSearchDocument? {
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
             FROM photos p
@@ -494,17 +497,18 @@ final class OCRIndexStore {
                 OR COALESCE(p.knowledge_prompt_version, 0) != ?
               )
             ORDER BY p.imported_at, p.hierarchy_json, p.album_position
-            LIMIT 1
+            LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.knowledgePromptVersion))
+        sqlite3_bind_int64(statement, 3, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return try readDocument(statement, startingAt: 0)
     }
 
     func saveKnowledgeEntities(
-        _ entities: [OllamaKnowledgeEntity],
+        _ entities: [KnowledgeEntity],
         for photoID: String,
         model: String
     ) throws {
@@ -733,7 +737,7 @@ final class OCRIndexStore {
         return pageCount + Int(sqlite3_column_int64(albumStatement, 0))
     }
 
-    func nextPageNeedingSummary(model: String) throws -> OCRSearchDocument? {
+    func nextPageNeedingSummary(model: String, skipping: Int = 0) throws -> OCRSearchDocument? {
         let statement = try prepare("""
             SELECT \(Self.documentColumns)
             FROM photos p
@@ -744,11 +748,12 @@ final class OCRIndexStore {
                 OR COALESCE(p.summary_prompt_version, 0) != ?
               )
             ORDER BY p.imported_at, p.hierarchy_json, p.album_position
-            LIMIT 1
+              LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
+        sqlite3_bind_int64(statement, 3, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return try readDocument(statement, startingAt: 0)
     }
@@ -789,9 +794,9 @@ final class OCRIndexStore {
         return saved
     }
 
-    static let albumSummaryPromptVersion = 1
+    static let albumSummaryPromptVersion = 2
 
-    func nextAlbumNeedingSummary(model: String) throws -> OCRAlbum? {
+    func nextAlbumNeedingSummary(model: String, skipping: Int = 0) throws -> OCRAlbum? {
         let statement = try prepare("""
             SELECT p.album_identifier
             FROM photos p
@@ -809,13 +814,14 @@ final class OCRIndexStore {
                   AND s.prompt_version = ?
             )
             ORDER BY MIN(p.imported_at), p.album_identifier
-            LIMIT 1
+            LIMIT 1 OFFSET ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(model, to: statement, at: 1)
         sqlite3_bind_int64(statement, 2, Int64(Self.summaryPromptVersion))
         bind(model, to: statement, at: 3)
         sqlite3_bind_int64(statement, 4, Int64(Self.albumSummaryPromptVersion))
+        sqlite3_bind_int64(statement, 5, Int64(max(0, skipping)))
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         let albumID = columnText(statement, 0)
         let pages = try photos(inCollectionIdentifier: albumID).filter {
