@@ -28,6 +28,10 @@ struct SearchView: View {
     @State private var pendingCardResultID: String?
     @State private var restoredSeekCard: ContentCard?
     @State private var restoredAskCard: ContentCard?
+    @State private var restoredAskCitations: [OllamaQuestionAnswer.CitedPage] = []
+    @State private var restoredAskCitationError: String?
+    @State private var isLoadingRestoredAskCitations = false
+    @State private var restoredAskCitationRequestVersion = 0
     @AppStorage("seekAskPagesPhotoPicker") private var showsPhotoPicker = false
     @AppStorage("seekAskPagesPhotoPickerDetail") private var photoPickerDetail: PagePickerDetailLevel = .some
     @AppStorage("searchDraftingStyleID") private var selectedDraftingStyleID = ""
@@ -177,6 +181,9 @@ struct SearchView: View {
                 }
                 persistCurrentOpenCard()
             }
+        }
+        .task(id: restoredAskCitationRequestID) {
+            await loadRestoredAskCitations(for: visibleRestoredAskCard)
         }
         .onChange(of: cardToOpen?.id) { _ in _ = restoreCardRoute() }
         .onChange(of: folderToSearch?.requestID) { _ in openRequestedFolder() }
@@ -504,7 +511,10 @@ struct SearchView: View {
                                         .markdownOutputSurface()
                                 }
                             } else if let restoredAskCard = visibleRestoredAskCard {
-                                ContentCardView(card: restoredAskCard) {
+                                ContentCardView(
+                                    card: restoredAskCard,
+                                    showsCitationSummary: false
+                                ) {
                                     MarkdownAnswerView(markdown: restoredAskCard.content)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .textSelection(.enabled)
@@ -522,7 +532,8 @@ struct SearchView: View {
                                         searchTerm: model.activeQuery,
                                         question: question,
                                         citedPages: model.citedPages.map(\.page)
-                                    )
+                                    ),
+                                    showsCitationSummary: false
                                 ) {
                                     MarkdownAnswerView(markdown: model.answer)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -543,7 +554,29 @@ struct SearchView: View {
                             .strokeBorder(Color.secondary.opacity(0.25))
                     }
 
-                    if !model.answer.isEmpty && !model.citedPages.isEmpty {
+                    if let restoredAskCard = visibleRestoredAskCard,
+                       !restoredAskCard.citations.isEmpty {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Sources")
+                                .font(.headline)
+                            if isLoadingRestoredAskCitations {
+                                ProgressView("Loading cited sources…")
+                            } else if let restoredAskCitationError {
+                                Text(restoredAskCitationError)
+                                    .font(.callout)
+                                    .foregroundStyle(.red)
+                                    .textSelection(.enabled)
+                            } else {
+                                CitationCarousel(
+                                    citations: restoredAskCitations,
+                                    selectedCitationID: model.selectedResultID,
+                                    onSelect: { model.selectedResultID = $0 }
+                                )
+                            }
+                        }
+                        .padding(.top, 10)
+                    } else if !model.answer.isEmpty && !model.citedPages.isEmpty {
                         Divider()
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Sources")
@@ -588,6 +621,10 @@ struct SearchView: View {
         return restoredAskCard
     }
 
+    private var restoredAskCitationRequestID: String {
+        "\(restoredAskCitationRequestVersion)|\(visibleRestoredAskCard?.id ?? "")"
+    }
+
     private var visibleRestoredSeekCard: ContentCard? {
         guard let restoredSeekCard, restoredSeekCard.routeSearchTerm == searchQuery else { return nil }
         return restoredSeekCard
@@ -601,6 +638,9 @@ struct SearchView: View {
     private func askQuestion() {
         restoredSeekCard = nil
         restoredAskCard = nil
+        restoredAskCitations = []
+        restoredAskCitationError = nil
+        restoredAskCitationRequestVersion += 1
         updateOpenContentCard(.search, nil)
         model.ask(
             question,
@@ -626,14 +666,49 @@ struct SearchView: View {
             question = card.routeQuestion ?? ""
             restoredSeekCard = nil
             restoredAskCard = card
+            restoredAskCitations = []
+            restoredAskCitationError = nil
         } else {
             question = ""
             restoredSeekCard = card
             restoredAskCard = nil
+            restoredAskCitations = []
+            restoredAskCitationError = nil
         }
+        restoredAskCitationRequestVersion += 1
         updateOpenContentCard(.search, card)
         searchRequestID += 1
         return true
+    }
+
+    private func loadRestoredAskCitations(for card: ContentCard?) async {
+        guard let card, !card.citations.isEmpty else {
+            restoredAskCitations = []
+            restoredAskCitationError = nil
+            isLoadingRestoredAskCitations = false
+            return
+        }
+
+        isLoadingRestoredAskCitations = true
+        restoredAskCitationError = nil
+        defer {
+            if !Task.isCancelled {
+                isLoadingRestoredAskCitations = false
+            }
+        }
+
+        do {
+            let citations = try await Task.detached(priority: .userInitiated) {
+                try SemanticSearchService.citedPages(for: card)
+            }.value
+            guard !Task.isCancelled else { return }
+            restoredAskCitations = citations
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            restoredAskCitationError = error.localizedDescription
+        }
     }
 
     private func persistCurrentOpenCard() {
