@@ -376,9 +376,16 @@ struct BrowseView: View {
     private var albumSummary: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Folder Summary")
+                Text(model.selectedAlbumName ?? "Folder Summary")
                     .font(.headline)
                 Spacer()
+                if let captureDates = model.selectedAlbumCaptureDateSummary {
+                    Text(captureDates)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("Image capture dates: \(captureDates)")
+                }
                 if model.isAlbumSummaryLoading {
                     ProgressView()
                         .controlSize(.small)

@@ -1,5 +1,24 @@
 import SwiftUI
 
+enum BrowseCaptureDateSummary {
+    static func formatted(_ dates: [Date], calendar: Calendar = .current) -> String? {
+        let captureDays = Set(dates.map { calendar.startOfDay(for: $0) }).sorted()
+        guard let firstDay = captureDays.first else { return nil }
+
+        func format(_ date: Date) -> String {
+            date.formatted(date: .abbreviated, time: .omitted)
+        }
+
+        guard captureDays.count > 1, let lastDay = captureDays.last else {
+            return format(firstDay)
+        }
+        if captureDays.count == 2 {
+            return "\(format(firstDay)) · \(format(lastDay))"
+        }
+        return "\(format(firstDay)) – \(format(lastDay))"
+    }
+}
+
 @MainActor
 final class LibraryBrowserModel: ObservableObject {
     @Published private(set) var hierarchy: [BrowseNode] = []
@@ -215,6 +234,13 @@ final class LibraryBrowserModel: ObservableObject {
     var selectedAlbumName: String? {
         guard let node = selectedNode, node.kind == .album else { return nil }
         return node.name
+    }
+
+    var selectedAlbumCaptureDateSummary: String? {
+        guard selectedAlbumName != nil,
+              !isAlbumSummaryLoading,
+              errorMessage == nil else { return nil }
+        return BrowseCaptureDateSummary.formatted(photos.compactMap(\.creationDate))
     }
 
     var visiblePages: [OCRSearchDocument] {
