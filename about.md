@@ -10,6 +10,8 @@ Choose a Photos folder to import its albums and images. Aman recognizes text on-
 
 **Browse** lists the archive's albums. Select an album to see its summary and items in order, then select an item to inspect its image, recognized text, or summary. Filter the album list by prefix or search the archive, with matching text highlighted on the item preview.
 
+There are two simple tools for the user to annotate images. One: right-click an image to add a quick annotation making it easy to return to that image for further research. Two: attach a longer research note interpreting the image, that can be included in your output Product.
+
 **Seek and Ask** searches recognized text across the indexed archive. Seek shows matching items and text snippets; Ask uses those matches to answer a question and cites the items it draws on. The cited items remain available to inspect, keeping an answer connected to its source images and archive locations.
 
 ## Build a knowledge base
@@ -22,9 +24,9 @@ Content cards make research reusable across the app. A card can capture an item,
 
 ## Shape a product and export it
 
-**Product** is a lightweight workspace for turning selected cards into a document. Arrange them in order, add sections and chapters, edit their titles and abstracts, and preview the result as consolidated Markdown. Citation placement and detail can be adjusted as the document takes shape.
+**Product** is a lightweight workspace for turning research notes and saved cards into a document. Arrange them in order, add sections and chapters, edit their titles and abstracts, and preview the result as consolidated Markdown. Citation placement and detail can be adjusted as the document takes shape.
 
-Export creates a MyST book project containing the Markdown, project configuration, and any embedded pasted images. Optionally include a BibTeX bibliography. The project is configured for PDF and DOCX output, allowing the research assembled in Aman to continue into a publishable document workflow.
+Export creates a MyST book project containing the Markdown, project configuration, and any embedded pasted images. Optionally include a BibTeX bibliography. Note that Aman is not intended for print-ready output, only for collection of research material into a common format (Markdown) from which you can use other tools like MyST or pandoc to create LaTeX, Word and PDF materials.
 
 **Overview** brings the workflow into view with counts for indexed Photos folders, archive folders, images, summaries, knowledge entries, and saved products, as well as controls to start analysis or rebuild the knowledge base.
 
