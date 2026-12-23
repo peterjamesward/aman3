@@ -316,7 +316,7 @@ struct AppShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .toggleViewsSidebar)) { _ in
             isSidebarVisible.toggle()
         }
-        .onChange(of: selection) { selectedSection in
+        .onChange(of: selection) { _, selectedSection in
             let wasShowingImageView = imagePageID != nil
             if wasShowingImageView {
                 imagePageID = nil
@@ -332,52 +332,52 @@ struct AppShellView: View {
                 recordCurrentNavigation()
             }
         }
-        .onChange(of: imagePageID) { pageID in
+        .onChange(of: imagePageID) { _, pageID in
             if pageID == nil {
                 imagePageOpensResearchNote = false
             }
             recordCurrentNavigation()
         }
-        .onChange(of: openContentCard) { card in
+        .onChange(of: openContentCard) { _, card in
             saveOpenContentCard(card)
             recordCurrentNavigation()
         }
-        .onChange(of: browseSearchRequestID) { _ in
+        .onChange(of: browseSearchRequestID) {
             recordCurrentNavigation()
         }
-        .onChange(of: searchRequestID) { _ in
+        .onChange(of: searchRequestID) {
             recordCurrentNavigation()
         }
-        .onChange(of: semanticSearchRequestID) { _ in
+        .onChange(of: semanticSearchRequestID) {
             recordCurrentNavigation()
         }
-        .onChange(of: knowledgeBaseSearchRequestID) { _ in
+        .onChange(of: knowledgeBaseSearchRequestID) {
             recordCurrentNavigation()
         }
-        .onChange(of: searchTermMode) { _ in
+        .onChange(of: searchTermMode) {
             saveWorkspaceState()
             recordCurrentNavigation()
         }
-        .onChange(of: planningFolders) { _ in
+        .onChange(of: planningFolders) {
             saveWorkspaceState()
         }
     }
 
     var body: some View {
         observedShellContent
-        .onChange(of: browseSearchQuery) { _ in
+        .onChange(of: browseSearchQuery) {
             saveWorkspaceState()
         }
-        .onChange(of: searchQuery) { _ in
+        .onChange(of: searchQuery) {
             saveWorkspaceState()
         }
-        .onChange(of: semanticSearchQuery) { _ in
+        .onChange(of: semanticSearchQuery) {
             saveWorkspaceState()
         }
-        .onChange(of: knowledgeBaseSearchQuery) { _ in
+        .onChange(of: knowledgeBaseSearchQuery) {
             saveWorkspaceState()
         }
-        .onChange(of: navigationHistory.request?.id) { _ in
+        .onChange(of: navigationHistory.request?.id) {
             guard let request = navigationHistory.request else { return }
             applyNavigation(request.destination)
         }
@@ -399,14 +399,14 @@ struct AppShellView: View {
             settingsSelectedSection = "languageModels"
             openSettingsWindow()
         }
-        .onChange(of: ollamaSummarizationModel) { _ in
+        .onChange(of: ollamaSummarizationModel) {
             if useFoundationModels {
                 refreshSummaryQueueCount()
             } else {
                 resumeSummaryQueue(forceRestart: true)
             }
         }
-        .onChange(of: useFoundationModels) { _ in
+        .onChange(of: useFoundationModels) {
             Task {
                 await summaryQueue.stopAndWait(clearProblem: true)
                 await summaryQueue.refreshRemaining(

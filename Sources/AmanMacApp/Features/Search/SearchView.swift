@@ -140,7 +140,7 @@ struct SearchView: View {
             await libraryModel.loadHierarchy()
             openRequestedFolder()
         }
-        .onChange(of: filteredResults.map(\.id)) { resultIDs in
+        .onChange(of: filteredResults.map(\.id)) { _, resultIDs in
             if let pendingCardResultID,
                resultIDs.contains(pendingCardResultID) {
                 model.selectedResultID = pendingCardResultID
@@ -149,7 +149,7 @@ struct SearchView: View {
                 model.selectedResultID = resultIDs.first
             }
         }
-        .onChange(of: searchQuery) { query in
+        .onChange(of: searchQuery) { _, query in
             if activePlanningFolder != nil {
                 guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     return
@@ -161,11 +161,11 @@ struct SearchView: View {
             }
             persistCurrentOpenCard()
         }
-        .onChange(of: searchRequestID) { _ in
+        .onChange(of: searchRequestID) {
             activePlanningFolder = nil
             model.search(searchQuery, matching: searchTermMode)
         }
-        .onChange(of: searchTermMode) { termMode in
+        .onChange(of: searchTermMode) { _, termMode in
             if let activePlanningFolder {
                 model.search(
                     "",
@@ -187,12 +187,12 @@ struct SearchView: View {
         .task(id: restoredAskCitationRequestID) {
             await loadRestoredAskCitations(for: visibleRestoredAskCard)
         }
-        .onChange(of: cardToOpen?.id) { _ in _ = restoreCardRoute() }
-        .onChange(of: folderToSearch?.requestID) { _ in openRequestedFolder() }
-        .onChange(of: question) { _ in persistCurrentOpenCard() }
-        .onChange(of: model.answerTitle) { _ in persistCurrentOpenCard() }
-        .onChange(of: model.answer) { _ in persistCurrentOpenCard() }
-        .onChange(of: model.citedPages.map(\.page.id)) { _ in persistCurrentOpenCard() }
+        .onChange(of: cardToOpen?.id) { _ = restoreCardRoute() }
+        .onChange(of: folderToSearch?.requestID) { openRequestedFolder() }
+        .onChange(of: question) { persistCurrentOpenCard() }
+        .onChange(of: model.answerTitle) { persistCurrentOpenCard() }
+        .onChange(of: model.answer) { persistCurrentOpenCard() }
+        .onChange(of: model.citedPages.map(\.page.id)) { persistCurrentOpenCard() }
         .onReceive(NotificationCenter.default.publisher(for: .photoLibraryIndexDidChange)) { _ in
             refreshFolderOrSearch()
             Task { await libraryModel.loadHierarchy() }

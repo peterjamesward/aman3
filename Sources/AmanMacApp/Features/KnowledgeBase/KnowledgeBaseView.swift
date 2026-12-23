@@ -95,7 +95,7 @@ struct KnowledgeBaseView: View {
         .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
             Task { await refresh() }
         }
-        .onChange(of: selectedType) { _ in
+        .onChange(of: selectedType) {
             if let pendingSearchResultID,
                filteredEntries.contains(where: { $0.id == pendingSearchResultID }) {
                 selectedEntryID = pendingSearchResultID
@@ -104,21 +104,21 @@ struct KnowledgeBaseView: View {
                 selectedEntryID = filteredEntries.first?.id
             }
         }
-        .onChange(of: model.entries.map(\.id)) { _ in
+        .onChange(of: model.entries.map(\.id)) {
             guard let pendingCardEntryID,
                   model.entries.contains(where: { $0.id == pendingCardEntryID }) else { return }
             selectedEntryID = pendingCardEntryID
             self.pendingCardEntryID = nil
         }
         .onAppear(perform: restoreCardRoute)
-        .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
-        .onChange(of: searchQuery) { _ in
+        .onChange(of: cardToOpen?.id) { restoreCardRoute() }
+        .onChange(of: searchQuery) {
             didSearchAllTypesWithoutMatch = false
         }
-        .onChange(of: searchRequestID) { _ in
+        .onChange(of: searchRequestID) {
             selectSearchResultAcrossTypes()
         }
-        .onChange(of: selectedEntryID) { _ in
+        .onChange(of: selectedEntryID) {
             selectedCitationID = selectedEntry?.citations.first?.id
         }
     }
@@ -522,7 +522,7 @@ private struct KnowledgeFactsPane: View {
                 updateOpenContentCard(.knowledgeBase, .knowledgeBase(entry: entry, facts: facts))
             }
         }
-        .onChange(of: model.facts) { facts in
+        .onChange(of: model.facts) { _, facts in
             let card = facts.map { ContentCard.knowledgeBase(entry: entry, facts: $0) }
             updateOpenContentCard(.knowledgeBase, card)
         }

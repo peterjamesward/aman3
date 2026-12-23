@@ -284,13 +284,13 @@ struct OverviewView: View {
             indexModel.refreshProductCount()
             Task { await indexModel.refreshStorageUsage() }
         }
-        .onChange(of: ollamaSummarizationModel) { _ in
+        .onChange(of: ollamaSummarizationModel) {
             Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
         }
-        .onChange(of: useFoundationModels) { _ in
+        .onChange(of: useFoundationModels) {
             Task { await indexModel.refresh(model: activeLanguageModelIdentifier) }
         }
-        .onChange(of: isVisible) { isVisible in
+        .onChange(of: isVisible) { _, isVisible in
             if isVisible {
                 Task { await indexModel.refreshStorageUsage() }
             }

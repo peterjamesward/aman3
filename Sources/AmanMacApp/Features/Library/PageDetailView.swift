@@ -223,7 +223,7 @@ struct PageDetailView: View {
             isImageNoteEditorExpanded = false
             await imageModel.load(assetIdentifier: page.sourceAssetIdentifier)
         }
-        .onChange(of: page.sourceAssetIdentifier) { _ in
+        .onChange(of: page.sourceAssetIdentifier) {
             resetImageTransform()
         }
         .onDisappear {

@@ -121,7 +121,7 @@ struct ImageViewerWindow: View {
                 researchNotesCatalog.setNote(note)
             }
         }
-        .onChange(of: request) { request in
+        .onChange(of: request) { _, request in
             showsResearchNote = request?.opensResearchNote ?? false
         }
         .confirmationDialog(
@@ -214,7 +214,7 @@ struct ImageViewerWindow: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .onChange(of: researchNoteModel.markdown) { _ in
+                    .onChange(of: researchNoteModel.markdown) {
                         researchNoteModel.saveDraft()
                         if let note = researchNoteModel.note {
                             researchNotesCatalog.updateNoteContent(

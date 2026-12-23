@@ -76,12 +76,12 @@ struct MainAppWindow: View {
                             .onSubmit {
                                 commitWorkspaceName(workspace)
                             }
-                            .onChange(of: isWorkspaceNameFocused) { isFocused in
+                            .onChange(of: isWorkspaceNameFocused) { _, isFocused in
                                 if !isFocused {
                                     commitWorkspaceName(workspace)
                                 }
                             }
-                            .onChange(of: workspace.name) { name in
+                            .onChange(of: workspace.name) { _, name in
                                 if !isWorkspaceNameFocused {
                                     draftWorkspaceName = name
                                 }
@@ -146,7 +146,7 @@ struct MainAppWindow: View {
                 }
             }
         }
-        .onChange(of: workspaceID) { id in
+        .onChange(of: workspaceID) { _, id in
             guard let id, workspaceStore.workspace(id: id) != nil else { return }
             workspaceStore.markOpen(id)
             if let workspace = workspaceStore.workspace(id: id) {

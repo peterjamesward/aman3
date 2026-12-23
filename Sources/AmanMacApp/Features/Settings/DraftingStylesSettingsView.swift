@@ -93,7 +93,7 @@ struct DraftingStylesSettingsView: View {
         .onAppear {
             selectFirstStyleIfNeeded()
         }
-        .onChange(of: store.styles.map(\.id)) { styleIDs in
+        .onChange(of: store.styles.map(\.id)) { _, styleIDs in
             if let selectedID = selectedStyleID, styleIDs.contains(selectedID) {
                 return
             }

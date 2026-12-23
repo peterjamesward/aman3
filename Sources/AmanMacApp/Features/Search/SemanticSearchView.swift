@@ -63,7 +63,7 @@ struct SemanticSearchView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onChange(of: searchQuery) { query in
+        .onChange(of: searchQuery) { _, query in
             if let restoredCard,
                normalized(query) != normalized(restoredCard.routeQuestion ?? restoredCard.routeSearchTerm ?? "") {
                 self.restoredCard = nil
@@ -78,7 +78,7 @@ struct SemanticSearchView: View {
             }
             persistCurrentOpenCard()
         }
-        .onChange(of: searchRequestID) { _ in
+        .onChange(of: searchRequestID) {
             if let route = cardToOpen,
                route.card.origin == .semanticSearch,
                route.id != lastOpenedCardRouteID,
@@ -92,21 +92,21 @@ struct SemanticSearchView: View {
                 persistCurrentOpenCard()
             }
         }
-        .onChange(of: cardToOpen?.id) { _ in
+        .onChange(of: cardToOpen?.id) {
             _ = restoreCardRoute()
         }
         .task(id: visibleRestoredCard?.id) {
             await loadRestoredCitations(for: visibleRestoredCard)
         }
-        .onChange(of: answerModel.answerTitle) { _ in persistCurrentOpenCard() }
-        .onChange(of: answerModel.answer) { _ in persistCurrentOpenCard() }
-        .onChange(of: answerModel.citedPages.map(\.page.id)) { pageIDs in
+        .onChange(of: answerModel.answerTitle) { persistCurrentOpenCard() }
+        .onChange(of: answerModel.answer) { persistCurrentOpenCard() }
+        .onChange(of: answerModel.citedPages.map(\.page.id)) { _, pageIDs in
             persistCurrentOpenCard()
             if !pageIDs.contains(selectedCitationID ?? "") {
                 selectedCitationID = pageIDs.first
             }
         }
-        .onChange(of: restoredCitedPages.map(\.page.id)) { pageIDs in
+        .onChange(of: restoredCitedPages.map(\.page.id)) { _, pageIDs in
             if !pageIDs.contains(selectedCitationID ?? "") {
                 selectedCitationID = pageIDs.first
             }

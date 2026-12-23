@@ -60,33 +60,33 @@ struct BrowseView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .onChange(of: model.selectedCollectionID) { albumID in
+        .onChange(of: model.selectedCollectionID) { _, albumID in
             Task {
                 await model.loadPhotos(in: albumID, model: activeSummaryModel)
             }
         }
 
-        .onChange(of: searchQuery) { query in
+        .onChange(of: searchQuery) { _, query in
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 model.searchPages("", matching: searchTermMode)
             }
         }
-        .onChange(of: searchRequestID) { _ in
+        .onChange(of: searchRequestID) {
             model.searchPages(searchQuery, matching: searchTermMode)
         }
-        .onChange(of: searchTermMode) { termMode in
+        .onChange(of: searchTermMode) { _, termMode in
             if !model.activeSearchQuery.isEmpty {
                 model.searchPages(model.activeSearchQuery, matching: termMode)
             }
         }
-        .onChange(of: activeSummaryModel) { _ in
+        .onChange(of: activeSummaryModel) {
             refreshLibrary()
         }
-        .onChange(of: model.selectedPhotoID) { _ in
+        .onChange(of: model.selectedPhotoID) {
             updateOpenContentCard(.browse, model.selectedPhoto.map(ContentCard.browse))
         }
-        .onChange(of: cardToOpen?.id) { _ in restoreCardRoute() }
-        .onChange(of: folderToOpen?.requestID) { _ in
+        .onChange(of: cardToOpen?.id) { restoreCardRoute() }
+        .onChange(of: folderToOpen?.requestID) {
             guard didLoadHierarchy else { return }
             Task { await openRequestedFolder() }
         }
