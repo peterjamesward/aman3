@@ -4,7 +4,7 @@ A native macOS SwiftUI starter for building apps with familiar macOS navigation,
 
 ## Run
 
-Requires Xcode or the Swift toolchain on macOS 13 or later.
+Requires Xcode or the Swift toolchain on macOS 26 or later.
 
 ```sh
 ./scripts/run-macos-app.sh

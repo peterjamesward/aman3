@@ -51,7 +51,7 @@ struct MetricCard: View {
 
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .disabled(actionDisabled)
                     .help(actionHelp ?? "")
             }

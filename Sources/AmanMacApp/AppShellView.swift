@@ -85,7 +85,7 @@ struct AppShellView: View {
         )
     }
 
-    var body: some View {
+    private var shellContent: some View {
         VStack(spacing: 0) {
             HSplitView {
                 if isSidebarVisible {
@@ -99,8 +99,9 @@ struct AppShellView: View {
                             } label: {
                                 Image(systemName: "arrow.up.arrow.down")
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.glass)
                             .help(isAlphabetical ? "Show default order" : "Sort views alphabetically")
+                            .accessibilityLabel(isAlphabetical ? "Show default order" : "Sort views alphabetically")
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
@@ -111,19 +112,20 @@ struct AppShellView: View {
                             Section("Workspace") {
                                 ForEach(orderedSections) { section in
                                     Label(section.title, systemImage: section.symbol)
-                                        .tag(section as AppSection?)
-                                        .appListRow(isSelected: selection == section)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                         .contentShape(Rectangle())
                                         .onTapGesture {
                                             selection = section
                                         }
+                                        .tag(section)
                                 }
                             }
                         }
-                        .appListSurface()
+                        .listStyle(.sidebar)
+                        .scrollContentBackground(.hidden)
                     }
                     .frame(minWidth: 210, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(.bar)
                 }
                 VStack(spacing: 0) {
                     if selection != .product {
@@ -171,11 +173,13 @@ struct AppShellView: View {
                             } label: {
                                 Image(systemName: isCompactLayout ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.glass)
                             .help(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
+                            .accessibilityLabel(isCompactLayout ? "Use comfortable spacing" : "Use compact spacing")
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 14)
+                        .background(.bar)
 
                         Divider()
                     }
@@ -297,6 +301,10 @@ struct AppShellView: View {
                 summaryStatusFooter
             }
         }
+    }
+
+    private var observedShellContent: some View {
+        shellContent
         .environment(\.saveContentCard, saveContentCard)
         .environment(\.updateOpenContentCard) { section, card in
             guard selection == section else { return }
@@ -353,6 +361,10 @@ struct AppShellView: View {
         .onChange(of: planningFolders) { _ in
             saveWorkspaceState()
         }
+    }
+
+    var body: some View {
+        observedShellContent
         .onChange(of: browseSearchQuery) { _ in
             saveWorkspaceState()
         }
@@ -809,20 +821,10 @@ private struct SearchBar: View {
             .help(searchHelp)
             .accessibilityLabel(searchHelp)
         }
-        .padding(isProminent ? 8 : 0)
+        .padding(.horizontal, 12)
+        .padding(.vertical, isProminent ? 8 : 6)
         .frame(maxWidth: isProminent ? .infinity : nil)
-        .background {
-            if isProminent {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.accentColor.opacity(0.08))
-            }
-        }
-        .overlay {
-            if isProminent {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.accentColor.opacity(0.3))
-            }
-        }
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .contain)
     }
 
@@ -835,7 +837,7 @@ private struct SearchBar: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
         } else {
             TextField(placeholder, text: $query)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .frame(width: 250)
         }
     }
