@@ -68,6 +68,7 @@ struct MainAppWindow: View {
                             .textFieldStyle(.plain)
                             .font(.title2.weight(.semibold))
                             .multilineTextAlignment(.leading)
+                            .padding(.leading, 12)
                             .frame(width: 280)
                             .focused($isWorkspaceNameFocused)
                             .help("Edit the research window name")
