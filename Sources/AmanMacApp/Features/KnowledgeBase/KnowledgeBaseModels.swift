@@ -131,7 +131,8 @@ struct KnowledgeBaseEntry: Identifiable, Sendable {
     var citations: [OCRSearchDocument]
 
     var typeDescription: String {
-        types.map(\.title).joined(separator: " or ")
+        let labels = observedTypes.isEmpty ? types.map(\.title) : observedTypes.map(\.capitalized)
+        return labels.joined(separator: " or ")
     }
 }
 
