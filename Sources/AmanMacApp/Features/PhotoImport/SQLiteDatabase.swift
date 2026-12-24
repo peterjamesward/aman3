@@ -1,21 +1,59 @@
 import Foundation
 import SQLite3
 
-extension OCRIndexStore {
-    func metadataValue(for key: String) throws -> String? {
-        let statement = try prepare("SELECT value FROM metadata WHERE key = ?")
-        defer { sqlite3_finalize(statement) }
-        bind(key, to: statement, at: 1)
-        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
-        return columnText(statement, 0)
+/// Owns a SQLite connection and wraps the low-level C calls used by `OCRIndexStore`.
+final class SQLiteDatabase {
+    private let handle: OpaquePointer
+
+    init(url: URL) throws {
+        var openedDatabase: OpaquePointer?
+        let openResult = sqlite3_open_v2(
+            url.path,
+            &openedDatabase,
+            SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+            nil
+        )
+        guard openResult == SQLITE_OK, let openedDatabase else {
+            let message = openedDatabase.map { String(cString: sqlite3_errmsg($0)) } ?? "Could not open database."
+            if let openedDatabase {
+                sqlite3_close(openedDatabase)
+            }
+            throw OCRIndexError.database(message)
+        }
+        handle = openedDatabase
+        sqlite3_busy_timeout(handle, 5_000)
     }
 
-    func setMetadata(_ key: String, value: String) throws {
-        let statement = try prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)")
-        defer { sqlite3_finalize(statement) }
-        bind(key, to: statement, at: 1)
-        bind(value, to: statement, at: 2)
-        try stepDone(statement)
+    deinit {
+        sqlite3_close(handle)
+    }
+
+    /// Rows modified by the most recent INSERT, UPDATE or DELETE.
+    var changes: Int32 {
+        sqlite3_changes(handle)
+    }
+
+    func lastError() -> OCRIndexError {
+        OCRIndexError.database(String(cString: sqlite3_errmsg(handle)))
+    }
+
+    func prepare(_ sql: String) throws -> OpaquePointer {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+              let statement else {
+            throw lastError()
+        }
+        return statement
+    }
+
+    func execute(_ sql: String) throws {
+        var message: UnsafeMutablePointer<CChar>?
+        let result = sqlite3_exec(handle, sql, nil, nil, &message)
+        guard result == SQLITE_OK else {
+            let detail = message.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(handle))
+            sqlite3_free(message)
+            throw OCRIndexError.database(detail)
+        }
     }
 
     func transaction(_ body: () throws -> Void) throws {
@@ -29,27 +67,8 @@ extension OCRIndexStore {
         }
     }
 
-    func prepare(_ sql: String) throws -> OpaquePointer {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
-              let statement else {
-            throw databaseError()
-        }
-        return statement
-    }
-
-    func execute(_ sql: String) throws {
-        var message: UnsafeMutablePointer<CChar>?
-        let result = sqlite3_exec(database, sql, nil, nil, &message)
-        guard result == SQLITE_OK else {
-            let detail = message.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(database))
-            sqlite3_free(message)
-            throw OCRIndexError.database(detail)
-        }
-    }
-
     func stepDone(_ statement: OpaquePointer) throws {
-        guard sqlite3_step(statement) == SQLITE_DONE else { throw databaseError() }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
     }
 
     func bind(_ value: String, to statement: OpaquePointer, at index: Int32) {
@@ -85,17 +104,5 @@ extension OCRIndexStore {
     func optionalColumnDate(_ statement: OpaquePointer, _ index: Int32) -> Date? {
         guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         return Date(timeIntervalSince1970: sqlite3_column_double(statement, index))
-    }
-
-    func encode<Value: Encodable>(_ value: Value) throws -> String {
-        let data = try encoder.encode(value)
-        guard let string = String(data: data, encoding: .utf8) else {
-            throw OCRIndexError.encoding
-        }
-        return string
-    }
-
-    func decode<Value: Decodable>(_ value: String) throws -> Value {
-        try decoder.decode(Value.self, from: Data(value.utf8))
     }
 }

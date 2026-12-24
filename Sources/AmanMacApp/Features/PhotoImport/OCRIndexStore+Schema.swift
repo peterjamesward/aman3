@@ -3,7 +3,7 @@ import SQLite3
 
 extension OCRIndexStore {
     func createSchema() throws {
-        try execute("""
+        try db.execute("""
             CREATE TABLE IF NOT EXISTS photos (
                 id TEXT PRIMARY KEY,
                 asset_identifier TEXT NOT NULL,
@@ -124,7 +124,7 @@ extension OCRIndexStore {
     }
 
     func migrateResearchNoteCitationsIfNeeded() throws {
-        let statement = try prepare("""
+        let statement = try db.prepare("""
             SELECT workspace_id, photo_id
             FROM research_notes
             WHERE citation_json IS NULL
@@ -135,13 +135,13 @@ extension OCRIndexStore {
         while true {
             let result = sqlite3_step(statement)
             if result == SQLITE_DONE { break }
-            guard result == SQLITE_ROW else { throw databaseError() }
-            notes.append((columnText(statement, 0), columnText(statement, 1)))
+            guard result == SQLITE_ROW else { throw db.lastError() }
+            notes.append((db.columnText(statement, 0), db.columnText(statement, 1)))
         }
         guard !notes.isEmpty else { return }
 
-        try transaction {
-            let update = try prepare("""
+        try db.transaction {
+            let update = try db.prepare("""
                 UPDATE research_notes
                 SET citation_json = ?
                 WHERE workspace_id = ? AND photo_id = ? AND citation_json IS NULL
@@ -151,27 +151,27 @@ extension OCRIndexStore {
                 guard let page = try photo(withIdentifier: note.photoID) else { continue }
                 sqlite3_reset(update)
                 sqlite3_clear_bindings(update)
-                bind(try encode(ContentCard.Citation(researchNotePage: page)), to: update, at: 1)
-                bind(note.workspaceID, to: update, at: 2)
-                bind(note.photoID, to: update, at: 3)
-                try stepDone(update)
+                db.bind(try encode(ContentCard.Citation(researchNotePage: page)), to: update, at: 1)
+                db.bind(note.workspaceID, to: update, at: 2)
+                db.bind(note.photoID, to: update, at: 3)
+                try db.stepDone(update)
             }
         }
     }
 
     func migrateImageNoteSearchIndexIfNeeded() throws {
         guard try !tableHasColumn("photos_fts", name: "image_note") else { return }
-        try transaction {
-            try execute("DROP TABLE IF EXISTS photos_fts")
-            try execute("""
+        try db.transaction {
+            try db.execute("DROP TABLE IF EXISTS photos_fts")
+            try db.execute("""
                 CREATE VIRTUAL TABLE photos_fts
                 USING fts5(photo_id UNINDEXED, ocr_text, archive_text, image_note, tokenize='unicode61 remove_diacritics 2')
                 """)
 
-            let select = try prepare("SELECT id FROM photos")
+            let select = try db.prepare("SELECT id FROM photos")
             var photoIDs: [String] = []
             while sqlite3_step(select) == SQLITE_ROW {
-                photoIDs.append(columnText(select, 0))
+                photoIDs.append(db.columnText(select, 0))
             }
             sqlite3_finalize(select)
             for photoID in photoIDs {
@@ -189,21 +189,21 @@ extension OCRIndexStore {
             var citationIDs: Set<String>
         }
 
-        let citationsStatement = try prepare("SELECT entity_id, photo_id FROM knowledge_citations")
+        let citationsStatement = try db.prepare("SELECT entity_id, photo_id FROM knowledge_citations")
         defer { sqlite3_finalize(citationsStatement) }
         var citationIDsByEntry: [String: Set<String>] = [:]
         while sqlite3_step(citationsStatement) == SQLITE_ROW {
-            citationIDsByEntry[columnText(citationsStatement, 0), default: []]
-                .insert(columnText(citationsStatement, 1))
+            citationIDsByEntry[db.columnText(citationsStatement, 0), default: []]
+                .insert(db.columnText(citationsStatement, 1))
         }
 
-        let entriesStatement = try prepare("SELECT id, title, type FROM knowledge_entities")
+        let entriesStatement = try db.prepare("SELECT id, title, type FROM knowledge_entities")
         defer { sqlite3_finalize(entriesStatement) }
         var migratedEntries: [String: MigratedEntry] = [:]
         while sqlite3_step(entriesStatement) == SQLITE_ROW {
-            let id = columnText(entriesStatement, 0)
-            guard let name = KnowledgeEntityName.canonical(columnText(entriesStatement, 1)) else { continue }
-            let types = Set(KnowledgeEntityType.decodeStoredTypes(columnText(entriesStatement, 2)))
+            let id = db.columnText(entriesStatement, 0)
+            guard let name = KnowledgeEntityName.canonical(db.columnText(entriesStatement, 1)) else { continue }
+            let types = Set(KnowledgeEntityType.decodeStoredTypes(db.columnText(entriesStatement, 2)))
             if var entry = migratedEntries[name.key] {
                 entry.types.formUnion(types)
                 entry.citationIDs.formUnion(citationIDsByEntry[id] ?? [])
@@ -217,43 +217,43 @@ extension OCRIndexStore {
             }
         }
 
-        try transaction {
-            try execute("DELETE FROM knowledge_citations")
-            try execute("DELETE FROM knowledge_entities")
-            let insertEntity = try prepare("""
+        try db.transaction {
+            try db.execute("DELETE FROM knowledge_citations")
+            try db.execute("DELETE FROM knowledge_entities")
+            let insertEntity = try db.prepare("""
                 INSERT INTO knowledge_entities (id, title, type) VALUES (?, ?, ?)
                 """)
             defer { sqlite3_finalize(insertEntity) }
-            let insertCitation = try prepare("""
+            let insertCitation = try db.prepare("""
                 INSERT INTO knowledge_citations (entity_id, photo_id, types, observed_types)
                 VALUES (?, ?, ?, ?)
                 """)
             defer { sqlite3_finalize(insertCitation) }
-            let insertObservedType = try prepare(
+            let insertObservedType = try db.prepare(
                 "INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)"
             )
             defer { sqlite3_finalize(insertObservedType) }
 
             for (id, entry) in migratedEntries where !entry.citationIDs.isEmpty {
-                bind(id, to: insertEntity, at: 1)
-                bind(entry.title, to: insertEntity, at: 2)
-                bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertEntity, at: 3)
-                try stepDone(insertEntity)
+                db.bind(id, to: insertEntity, at: 1)
+                db.bind(entry.title, to: insertEntity, at: 2)
+                db.bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertEntity, at: 3)
+                try db.stepDone(insertEntity)
                 sqlite3_reset(insertEntity)
                 sqlite3_clear_bindings(insertEntity)
                 for type in entry.types {
-                    bind(type.rawValue, to: insertObservedType, at: 1)
-                    try stepDone(insertObservedType)
+                    db.bind(type.rawValue, to: insertObservedType, at: 1)
+                    try db.stepDone(insertObservedType)
                     sqlite3_reset(insertObservedType)
                     sqlite3_clear_bindings(insertObservedType)
                 }
 
                 for photoID in entry.citationIDs {
-                    bind(id, to: insertCitation, at: 1)
-                    bind(photoID, to: insertCitation, at: 2)
-                    bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertCitation, at: 3)
-                    bind(try encode(entry.types.map(\.rawValue).sorted()), to: insertCitation, at: 4)
-                    try stepDone(insertCitation)
+                    db.bind(id, to: insertCitation, at: 1)
+                    db.bind(photoID, to: insertCitation, at: 2)
+                    db.bind(KnowledgeEntityType.encodeStoredTypes(entry.types), to: insertCitation, at: 3)
+                    db.bind(try encode(entry.types.map(\.rawValue).sorted()), to: insertCitation, at: 4)
+                    try db.stepDone(insertCitation)
                     sqlite3_reset(insertCitation)
                     sqlite3_clear_bindings(insertCitation)
                 }
@@ -264,21 +264,21 @@ extension OCRIndexStore {
 
     func migrateKnowledgeTypeCatalogIfNeeded() throws {
         guard try metadataValue(for: "knowledge_type_catalog_version") != "1" else { return }
-        let statement = try prepare("SELECT type FROM knowledge_entities")
+        let statement = try db.prepare("SELECT type FROM knowledge_entities")
         defer { sqlite3_finalize(statement) }
         var types = Set<String>()
         while sqlite3_step(statement) == SQLITE_ROW {
             types.formUnion(
-                KnowledgeEntityType.decodeStoredTypes(columnText(statement, 0)).map(\.rawValue)
+                KnowledgeEntityType.decodeStoredTypes(db.columnText(statement, 0)).map(\.rawValue)
             )
         }
 
-        try transaction {
-            let insert = try prepare("INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)")
+        try db.transaction {
+            let insert = try db.prepare("INSERT OR IGNORE INTO knowledge_type_catalog (type) VALUES (?)")
             defer { sqlite3_finalize(insert) }
             for type in types {
-                bind(type, to: insert, at: 1)
-                try stepDone(insert)
+                db.bind(type, to: insert, at: 1)
+                try db.stepDone(insert)
                 sqlite3_reset(insert)
                 sqlite3_clear_bindings(insert)
             }
@@ -288,33 +288,33 @@ extension OCRIndexStore {
 
     func migrateKnowledgeCitationTypesIfNeeded() throws {
         guard try metadataValue(for: "knowledge_citation_types_version") != "1" else { return }
-        let statement = try prepare("""
+        let statement = try db.prepare("""
             SELECT entity_id, photo_id, types, observed_types
             FROM knowledge_citations
             """)
         defer { sqlite3_finalize(statement) }
         var updates: [(entityID: String, photoID: String, types: [String])] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            let observedTypes: [String] = try decode(columnText(statement, 3))
+            let observedTypes: [String] = try decode(db.columnText(statement, 3))
             guard observedTypes.isEmpty else { continue }
             updates.append((
-                entityID: columnText(statement, 0),
-                photoID: columnText(statement, 1),
-                types: KnowledgeEntityType.decodeStoredTypes(columnText(statement, 2)).map(\.rawValue)
+                entityID: db.columnText(statement, 0),
+                photoID: db.columnText(statement, 1),
+                types: KnowledgeEntityType.decodeStoredTypes(db.columnText(statement, 2)).map(\.rawValue)
             ))
         }
 
-        try transaction {
-            let update = try prepare("""
+        try db.transaction {
+            let update = try db.prepare("""
                 UPDATE knowledge_citations SET observed_types = ?
                 WHERE entity_id = ? AND photo_id = ?
                 """)
             defer { sqlite3_finalize(update) }
             for citation in updates {
-                bind(try encode(citation.types), to: update, at: 1)
-                bind(citation.entityID, to: update, at: 2)
-                bind(citation.photoID, to: update, at: 3)
-                try stepDone(update)
+                db.bind(try encode(citation.types), to: update, at: 1)
+                db.bind(citation.entityID, to: update, at: 2)
+                db.bind(citation.photoID, to: update, at: 3)
+                try db.stepDone(update)
                 sqlite3_reset(update)
                 sqlite3_clear_bindings(update)
             }
@@ -350,29 +350,29 @@ extension OCRIndexStore {
     }
 
     func ensureColumn(_ name: String, declaration: String) throws {
-        let statement = try prepare("PRAGMA table_info(photos)")
+        let statement = try db.prepare("PRAGMA table_info(photos)")
         defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW {
-            if columnText(statement, 1) == name { return }
+            if db.columnText(statement, 1) == name { return }
         }
-        try execute("ALTER TABLE photos ADD COLUMN \(name) \(declaration)")
+        try db.execute("ALTER TABLE photos ADD COLUMN \(name) \(declaration)")
     }
 
     func tableHasColumn(_ table: String, name: String) throws -> Bool {
-        let statement = try prepare("PRAGMA table_info(\(table))")
+        let statement = try db.prepare("PRAGMA table_info(\(table))")
         defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW {
-            if columnText(statement, 1) == name { return true }
+            if db.columnText(statement, 1) == name { return true }
         }
         return false
     }
 
     func ensureTableColumn(_ table: String, name: String, declaration: String) throws {
-        let statement = try prepare("PRAGMA table_info(\(table))")
+        let statement = try db.prepare("PRAGMA table_info(\(table))")
         defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW {
-            if columnText(statement, 1) == name { return }
+            if db.columnText(statement, 1) == name { return }
         }
-        try execute("ALTER TABLE \(table) ADD COLUMN \(name) \(declaration)")
+        try db.execute("ALTER TABLE \(table) ADD COLUMN \(name) \(declaration)")
     }
 }
