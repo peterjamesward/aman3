@@ -57,7 +57,7 @@ struct KnowledgeBaseView: View {
         filteredEntries.first { $0.id == selectedEntryID }
     }
 
-    var body: some View {
+    private var content: some View {
         Group {
             if let errorMessage = model.errorMessage, restoredFactsCard == nil {
                 Label("Could not load the knowledge base: \(errorMessage)", systemImage: "exclamationmark.triangle")
@@ -89,12 +89,20 @@ struct KnowledgeBaseView: View {
                 }
             }
         }
-        .task {
-            await refresh()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
-            Task { await refresh() }
-        }
+    }
+
+    private var refreshingContent: some View {
+        content
+            .task {
+                await refresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .knowledgeBaseDidChange)) { _ in
+                Task { await refresh() }
+            }
+    }
+
+    var body: some View {
+        refreshingContent
         .onChange(of: selectedType) {
             if let pendingSearchResultID,
                filteredEntries.contains(where: { $0.id == pendingSearchResultID }) {

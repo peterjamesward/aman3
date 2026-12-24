@@ -28,8 +28,7 @@ enum KnowledgeEntityType: String, Codable, CaseIterable, Identifiable, Sendable 
         switch value
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-            .replacingOccurrences(of: "_", with: " ")
-        {
+            .replacingOccurrences(of: "_", with: " ") {
         case "person", "people", "human", "individual":
             .person
         case "place", "location", "city", "country", "region", "site":
