@@ -172,92 +172,9 @@ extension ProductView {
     @ViewBuilder
     func sectionView(_ section: ProductSection, in chapter: ProductChapter) -> some View {
         VStack(alignment: .leading, spacing: compactLayout ? 3 : 7) {
-            if model.usesSections {
-                HStack(alignment: .top, spacing: 6) {
-                    ProductHierarchyHeader(
-                        level: .section,
-                        title: sectionTitleBinding(section.id),
-                        abstract: sectionAbstractBinding(section.id),
-                        compactLayout: compactLayout,
-                        isCollapsed: collapsedSectionIDs.contains(section.id),
-                        isSuggestingAbstract: model.isSuggestingAbstract(section.id),
-                        abstractSuggestionError: model.abstractSuggestionError(section.id),
-                        suggestAbstract: {
-                            await model.suggestSectionAbstract(
-                                section.id,
-                                useFoundationModels: useFoundationModels,
-                                baseURL: ollamaURL,
-                                model: selectedModel,
-                                contextTokenLimit: contextTokenLimit,
-                                outputTokenLimit: outputTokenLimit
-                            )
-                        },
-                        toggleCollapse: {
-                            toggleSection(section.id)
-                        }
-                    )
-                    Button {
-                        model.addSection(after: section.id)
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Add a section after this one")
-                    .accessibilityLabel("Add section")
-                    if section.contentCards.isEmpty, chapter.sections.count > 1 {
-                        Button {
-                            model.removeEmptySection(section.id)
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Remove empty section")
-                        .accessibilityLabel("Remove empty section")
-                    }
-                }
-            }
+            sectionHeader(section, in: chapter)
 
-            if !collapsedSectionIDs.contains(section.id) {
-                ForEach(section.contentCards) { productCard in
-                    let index = model.flatIndex(of: productCard.id)
-                    ProductCardRow(
-                        productCard: productCard,
-                        index: index,
-                        count: model.contentCards.count,
-                        compactLayout: compactLayout,
-                        moveDestinations: moveDestinations(from: section.id),
-                        renderingHint: productCard.renderingHint,
-                        updateRenderingHint: {
-                            model.updateRenderingHint($0, for: productCard.id)
-                        },
-                        duplicate: {
-                            model.duplicateCard(id: productCard.id)
-                        },
-                        move: { model.moveCard(id: productCard.id, by: $0) },
-                        moveToSection: {
-                            model.moveCard(id: productCard.id, toSectionID: $0)
-                        },
-                        dropCard: {
-                            model.moveCard(
-                                id: $0,
-                                relativeTo: productCard.id,
-                                after: $1
-                            )
-                        },
-                        remove: { removeProductCard(id: productCard.id) }
-                    )
-
-                    if model.usesSections,
-                       section.contentCards.last?.id != productCard.id {
-                        ProductCardSplitMenu(
-                            compactLayout: compactLayout,
-                            offersChapter: model.usesChapters,
-                            splitSection: { model.splitSection(after: productCard.id) },
-                            splitChapter: { model.splitChapter(after: productCard.id) }
-                        )
-                    }
-                }
-            }
+            sectionCards(section)
 
             if model.usesChapters,
                let sectionIndex = chapter.sections.firstIndex(where: { $0.id == section.id }),
@@ -277,6 +194,99 @@ extension ProductView {
             isTargeted: nil
         ) { providers in
             handleDrop(providers, to: section.id)
+        }
+    }
+
+    @ViewBuilder
+    func sectionHeader(_ section: ProductSection, in chapter: ProductChapter) -> some View {
+        if model.usesSections {
+            HStack(alignment: .top, spacing: 6) {
+                ProductHierarchyHeader(
+                    level: .section,
+                    title: sectionTitleBinding(section.id),
+                    abstract: sectionAbstractBinding(section.id),
+                    compactLayout: compactLayout,
+                    isCollapsed: collapsedSectionIDs.contains(section.id),
+                    isSuggestingAbstract: model.isSuggestingAbstract(section.id),
+                    abstractSuggestionError: model.abstractSuggestionError(section.id),
+                    suggestAbstract: {
+                        await model.suggestSectionAbstract(
+                            section.id,
+                            useFoundationModels: useFoundationModels,
+                            baseURL: ollamaURL,
+                            model: selectedModel,
+                            contextTokenLimit: contextTokenLimit,
+                            outputTokenLimit: outputTokenLimit
+                        )
+                    },
+                    toggleCollapse: {
+                        toggleSection(section.id)
+                    }
+                )
+                Button {
+                    model.addSection(after: section.id)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.borderless)
+                .help("Add a section after this one")
+                .accessibilityLabel("Add section")
+                if section.contentCards.isEmpty, chapter.sections.count > 1 {
+                    Button {
+                        model.removeEmptySection(section.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove empty section")
+                    .accessibilityLabel("Remove empty section")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    func sectionCards(_ section: ProductSection) -> some View {
+        if !collapsedSectionIDs.contains(section.id) {
+            ForEach(section.contentCards) { productCard in
+                let index = model.flatIndex(of: productCard.id)
+                ProductCardRow(
+                    productCard: productCard,
+                    index: index,
+                    count: model.contentCards.count,
+                    compactLayout: compactLayout,
+                    moveDestinations: moveDestinations(from: section.id),
+                    renderingHint: productCard.renderingHint,
+                    updateRenderingHint: {
+                        model.updateRenderingHint($0, for: productCard.id)
+                    },
+                    duplicate: {
+                        model.duplicateCard(id: productCard.id)
+                    },
+                    move: { model.moveCard(id: productCard.id, by: $0) },
+                    moveToSection: {
+                        model.moveCard(id: productCard.id, toSectionID: $0)
+                    },
+                    dropCard: {
+                        model.moveCard(
+                            id: $0,
+                            relativeTo: productCard.id,
+                            after: $1
+                        )
+                    },
+                    remove: { removeProductCard(id: productCard.id) }
+                )
+
+                if model.usesSections,
+                   section.contentCards.last?.id != productCard.id {
+                    ProductCardSplitMenu(
+                        compactLayout: compactLayout,
+                        offersChapter: model.usesChapters,
+                        splitSection: { model.splitSection(after: productCard.id) },
+                        splitChapter: { model.splitChapter(after: productCard.id) }
+                    )
+                }
+            }
         }
     }
 

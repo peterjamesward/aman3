@@ -188,9 +188,11 @@ final class OCRIndexStore {
                     summary_text = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_text END,
                     possible_author = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.possible_author END,
                     summary_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_model END,
-                    summary_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
+                    summary_prompt_version =
+                        CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.summary_prompt_version END,
                     knowledge_model = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_model END,
-                    knowledge_prompt_version = CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_prompt_version END,
+                    knowledge_prompt_version =
+                        CASE WHEN photos.ocr_text != excluded.ocr_text THEN NULL ELSE photos.knowledge_prompt_version END,
                     ocr_text = excluded.ocr_text,
                     text_blocks_json = excluded.text_blocks_json,
                     creation_date = excluded.creation_date,
