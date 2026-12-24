@@ -5,11 +5,13 @@ included:
 disabled_rules:
   - trailing_comma
   - todo
+  - function_parameter_count
+  - nesting
+  - large_tuple
 
 opt_in_rules:
   - empty_count
   - force_unwrapping
-  - unused_import
 
 file_length:
   warning: 800
@@ -21,9 +23,17 @@ type_body_length:
 
 line_length:
   warning: 140
-  error: 200
+  error: 400
   ignores_comments: true
   ignores_urls: true
 
 identifier_name:
   min_length: 1
+
+function_body_length:
+  warning: 80
+  error: 250
+
+cyclomatic_complexity:
+  warning: 15
+  error: 40

@@ -7,7 +7,7 @@ struct ResearchNote: Codable, Equatable, Identifiable, Sendable {
     var markdown: String
     let createdAt: Date
     var updatedAt: Date
-    var citation: ContentCard.Citation? = nil
+    var citation: ContentCard.Citation?
 
     var id: String {
         "\(workspaceID.uuidString.lowercased())|\(photoID)"

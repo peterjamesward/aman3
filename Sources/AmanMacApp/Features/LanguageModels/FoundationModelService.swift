@@ -606,10 +606,9 @@ enum FoundationModelService {
     }
 
     private static func value(in object: [String: Any], keys: [String]) -> Any? {
-        for (key, value) in object {
-            if keys.contains(where: { normalizedKey($0) == normalizedKey(key) }) {
-                return value
-            }
+        for (key, value) in object
+        where keys.contains(where: { normalizedKey($0) == normalizedKey(key) }) {
+            return value
         }
         return nil
     }

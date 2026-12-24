@@ -390,10 +390,9 @@ struct OllamaAlbumSummary: Decodable, Sendable {
             let answer: String?
         }
         if let decoded = try? JSONDecoder().decode(JSONFields.self, from: Data(content.utf8)) {
-            for candidate in [decoded.summary, decoded.answer].compactMap({ $0 }) {
-                if !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return OllamaAlbumSummary(summary: candidate)
-                }
+            for candidate in [decoded.summary, decoded.answer].compactMap({ $0 })
+            where !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return OllamaAlbumSummary(summary: candidate)
             }
         }
 

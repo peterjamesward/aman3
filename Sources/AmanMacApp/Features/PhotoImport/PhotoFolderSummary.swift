@@ -29,13 +29,13 @@ struct OCRSearchDocument: Codable, Identifiable, Sendable {
     let text: String
     let textBlocks: [OCRTextBlock]
     let importedAt: Date
-    var creationDate: Date? = nil
-    var summaryTitle: String? = nil
-    var summaryText: String? = nil
-    var possibleAuthor: String? = nil
-    var summaryModel: String? = nil
-    var summaryPromptVersion: Int? = nil
-    var imageNote: String? = nil
+    var creationDate: Date?
+    var summaryTitle: String?
+    var summaryText: String?
+    var possibleAuthor: String?
+    var summaryModel: String?
+    var summaryPromptVersion: Int?
+    var imageNote: String?
 }
 
 extension OCRSearchDocument {

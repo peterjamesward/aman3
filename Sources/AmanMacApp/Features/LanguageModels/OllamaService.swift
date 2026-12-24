@@ -1,6 +1,5 @@
 import Foundation
 
-
 actor OllamaService {
     static let shared = OllamaService()
     static let defaultURL = URL(string: "http://127.0.0.1:11434")!

@@ -597,10 +597,9 @@ final class ProductEditorModel: ObservableObject {
     ) {
         for chapterIndex in product.chapters.indices {
             for sectionIndex in product.chapters[chapterIndex].sections.indices {
-                for cardIndex in product.chapters[chapterIndex].sections[sectionIndex].contentCards.indices {
-                    if product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].card.id == cardID {
-                        product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].source = source
-                    }
+                for cardIndex in product.chapters[chapterIndex].sections[sectionIndex].contentCards.indices
+                where product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].card.id == cardID {
+                    product.chapters[chapterIndex].sections[sectionIndex].contentCards[cardIndex].source = source
                 }
             }
         }

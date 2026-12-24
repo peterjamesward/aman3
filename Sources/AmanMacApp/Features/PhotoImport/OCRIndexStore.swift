@@ -543,7 +543,6 @@ final class OCRIndexStore {
     }
 }
 
-
 enum OCRIndexError: LocalizedError {
     case database(String)
     case encoding
