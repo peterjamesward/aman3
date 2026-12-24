@@ -24,6 +24,8 @@ You can also open `Package.swift` in Xcode to build and run the app from the IDE
 
 Add a feature by defining its destination in `AppSection`, then implement its view under `Features` and connect it in `AppShellView`.
 
+Large types are split by responsibility into extension files, e.g. `OCRIndexStore+Schema.swift`, `OllamaService+Logging.swift`, and `ProductEditorModel.swift`. Keep files under about 800 lines. CI builds, runs `swift test`, and runs SwiftLint (`.swiftlint.yml`).
+
 The main window uses a native, draggable split view. Its navigation sidebar opens at its minimum width; the content area has its own header and toolbar alongside the unified window title bar and toolbar. Overview reports indexed Photos folder, archive folder, and image counts, the number of items and folders with current summaries, and the number of knowledge-base entries. Browse shows the album list, items in the selected album, and a preview with the album summary. Select an album to see its items in order, then select an item to inspect it. The image preview supports pinch-to-zoom, dragging while zoomed, and overlay zoom-in, zoom-out, and fit controls. Filter the album list by prefix or submit a query from the Browse toolbar with Return or the Search button to search the full-text index.
 
 Each application window is a saved research window with an editable name and its own selected view and search context. Use **File > New Research Window** or **File > Open Research Window** to start or reopen one; **Save a Copy…** creates a separate copy. Closing a window preserves it. To permanently remove a saved research window, use **File > Delete Research Window…** and confirm the deletion; archive material is unaffected.

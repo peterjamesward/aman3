@@ -1,0 +1,29 @@
+included:
+  - Sources
+  - Tests
+
+disabled_rules:
+  - trailing_comma
+  - todo
+
+opt_in_rules:
+  - empty_count
+  - force_unwrapping
+  - unused_import
+
+file_length:
+  warning: 800
+  error: 1500
+
+type_body_length:
+  warning: 700
+  error: 1200
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_comments: true
+  ignores_urls: true
+
+identifier_name:
+  min_length: 1
